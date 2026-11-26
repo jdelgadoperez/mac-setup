@@ -24,6 +24,8 @@ fi
 ####################
 ZSH_THEME="dracula-pro" # backup: awesomepanda
 fpath+=${ZSH_CUSTOM:-${ZSH:-~/.oh-my-zsh}/custom}/plugins/zsh-completions/src
+# Proton pass-cli completions — added before oh-my-zsh so its compinit picks them up
+fpath=(~/.zfunc $fpath)
 plugins=(git you-should-use zsh-lazyload)
 plugins+=(zsh-syntax-highlighting zsh-history-substring-search zsh-autosuggestions)
 
@@ -125,10 +127,6 @@ export PATH="$HOME/.terraform.versions:$PATH"
 # Ansible config
 export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
 export no_proxy="*"
-
-# Proton pass-cli
-fpath=(~/.zfunc $fpath)
-autoload -Uz compinit && compinit
 
 # Personal bin
 export PATH="$HOME/.local/bin:$PATH"
