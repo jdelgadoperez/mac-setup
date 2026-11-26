@@ -239,7 +239,7 @@
     "allowManagedHooksOnly": false,
     "allowManagedPermissionRulesOnly": false
   },
-  "model": "opus",
+  "model": "opus[1m]",
   "hooks": {
     "SessionStart": [
       {
@@ -428,6 +428,12 @@
         "source": "github",
         "repo": "piercelamb/deep-project"
       }
+    },
+    "home-assistant-skills": {
+      "source": {
+        "source": "github",
+        "repo": "homeassistant-ai/skills"
+      }
     }
   },
   "spinnerVerbs": {
@@ -484,6 +490,10 @@
   "alwaysThinkingEnabled": false,
   "effortLevel": "high",
   "advisorModel": "fable",
+  "voice": {
+    "enabled": true,
+    "mode": "hold"
+  },
   "inputNeededNotifEnabled": true,
   "agentPushNotifEnabled": true,
   "sandbox": {
