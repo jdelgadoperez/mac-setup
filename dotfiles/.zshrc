@@ -126,6 +126,10 @@ export PATH="$HOME/.terraform.versions:$PATH"
 export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
 export no_proxy="*"
 
+# Proton pass-cli
+fpath=(~/.zfunc $fpath)
+autoload -Uz compinit && compinit
+
 # Personal bin
 export PATH="$HOME/.local/bin:$PATH"
 export PATH="$HOME/bin:$PATH"
@@ -146,3 +150,7 @@ export BASH_MAX_OUTPUT_LENGTH=15000
 
 # Enable zoxide, override `cd` — must be the LAST init line in this file
 eval "$(zoxide init zsh --cmd cd)"
+
+# bun
+export BUN_INSTALL="$HOME/.bun"
+export PATH="$BUN_INSTALL/bin:$PATH"
