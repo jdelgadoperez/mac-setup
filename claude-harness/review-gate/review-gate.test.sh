@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Tests for review-gate.sh, record-review.sh and bin/install-review-gate.
+# Self-contained: builds throwaway repos under mktemp and points HOME at a
+# temp dir, so real markers in ~/.claude are never read or touched.
+# Run: bash claude-harness/review-gate/review-gate.test.sh
+set -uo pipefail
+
+HERE="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+GATE="$HERE/review-gate.sh"
+RECORD="$HERE/record-review.sh"
+INSTALL="$HERE/../../bin/install-review-gate"
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"
+mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL="$TMP/gitconfig"
+git config --global user.email test@example.com
+git config --global user.name Test
+git config --global init.defaultBranch main
+
+PASS=0
+FAIL=0
+
+new_repo() {
+  local d="$TMP/$1"
+  mkdir -p "$d"
+  git -C "$d" init -q
+  echo x > "$d/f"
+  git -C "$d" add f
+  git -C "$d" commit -q -m init
+  printf '%s' "$d"
+}
+
+outcome() { # output → DENY|NUDGE|SILENT|UNKNOWN
+  if [ -z "$1" ]; then echo SILENT
+  elif printf '%s' "$1" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1; then echo DENY
+  elif printf '%s' "$1" | jq -e '.hookSpecificOutput | has("additionalContext")' >/dev/null 2>&1; then echo NUDGE
+  else echo "UNKNOWN($1)"
+  fi
+}
+
+check() { # expected label payload-json [cwd]
+  local expected="$1" label="$2" payload="$3" cwd="${4:-$REPO}" out actual
+  out=$(printf '%s' "$payload" | (cd "$cwd" && bash "$GATE" 2>/dev/null))
+  actual=$(outcome "$out")
+  if [ "$actual" = "$expected" ]; then
+    printf 'PASS  %-7s %s\n' "$expected" "$label"; PASS=$((PASS + 1))
+  else
+    printf 'FAIL  expected=%s got=%s  %s\n' "$expected" "$actual" "$label"; FAIL=$((FAIL + 1))
+  fi
+}
+
+bash_case() { # expected command [label] [cwd]
+  local cwd="${4:-$REPO}"
+  check "$1" "${3:-$2}" "$(jq -n --arg c "$2" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}')" "$cwd"
+}
+
+mcp_case() { # expected tool input-json label
+  check "$1" "$4" "$(jq -n --arg t "$2" --argjson i "$3" --arg d "$REPO" '{tool_name:$t,tool_input:$i,cwd:$d}')"
+}
+
+assert() { # label command...
+  local label="$1"; shift
+  if "$@" >/dev/null 2>&1; then printf 'PASS  %-7s %s\n' ok "$label"; PASS=$((PASS + 1))
+  else printf 'FAIL  %s\n' "$label"; FAIL=$((FAIL + 1)); fi
+}
+
+REPO=$(new_repo app)
+
+echo "--- no reviews recorded: block PR exposure ---"
+bash_case DENY "gh pr create --title x --body y"
+bash_case DENY "cd $REPO && gh pr create --head br" "cd + gh pr create"
+bash_case DENY "gh pr ready 12"
+bash_case DENY "gh pr edit 12 --add-reviewer someone"
+bash_case DENY "gh api repos/o/r/pulls/12/requested_reviewers -X POST -f 'reviewers[]=x'" "gh api requested_reviewers"
+bash_case DENY "gh api repos/o/r/pulls -f title=x -f head=br -f base=main -F draft=true" "gh api POST pulls (implicit POST)"
+bash_case DENY "gh api -X POST repos/o/r/pulls --input body.json" "gh api -X POST pulls --input"
+bash_case DENY "gh api -X PUT repos/o/r/pulls/12/ccr/ready_for_review" "gh api ccr ready_for_review"
+bash_case DENY "gh api -X PATCH repos/o/r/pulls/12 -F draft=false" "gh api PATCH draft=false"
+bash_case DENY "STAFF_PREFLIGHT_SKIP=1 gh pr create" "old env bypass does nothing"
+mcp_case DENY mcp__github__create_pull_request '{"title":"x","draft":true}' "GitHub MCP create_pull_request"
+mcp_case DENY mcp__github__request_copilot_review '{}' "GitHub MCP request_copilot_review"
+mcp_case DENY mcp__github__update_pull_request '{"draft":false}' "GitHub MCP un-draft"
+
+echo "--- no reviews recorded: nudge or allow ---"
+bash_case NUDGE "git push -u origin br"
+bash_case SILENT "git push origin --delete br" "git push --delete"
+bash_case SILENT "gh pr view 12"
+bash_case SILENT "gh pr list"
+bash_case SILENT "gh pr checks 12"
+bash_case SILENT "gh pr diff 12"
+bash_case SILENT "gh pr review 12 --approve"
+bash_case SILENT "gh api repos/o/r/pulls" "gh api GET pulls"
+bash_case SILENT "gh api repos/o/r/pulls/12/comments -f body=hi" "gh api POST comment"
+bash_case SILENT "gh api -X GET repos/o/r/pulls -f state=open" "gh api -X GET with -f"
+bash_case SILENT 'git commit -m "gh pr create later"' "commit message mentioning gh pr create"
+HEREDOC_COMMIT=$(cat <<'CMD'
+git commit -m "$(cat <<'EOF'
+feat: x
+
+Next: gh pr create, then gh pr ready. Don't forget.
+EOF
+)"
+CMD
+)
+bash_case SILENT "$HEREDOC_COMMIT" "heredoc commit message mentioning gh pr create/ready"
+bash_case DENY 'gh api "repos/o/r/pulls" -X "POST" -f title=x' "quoted endpoint still gated"
+bash_case DENY 'bash -c "gh pr create --fill"' "bash -c still gated"
+bash_case DENY "eval 'gh pr ready 12'" "eval still gated"
+bash_case SILENT "ls -la"
+mcp_case SILENT mcp__github__update_pull_request '{"title":"new"}' "GitHub MCP title edit"
+mcp_case SILENT mcp__github__get_pull_request '{}' "GitHub MCP read"
+mcp_case SILENT mcp__Slack__send_message '{}' "non-GitHub MCP"
+NOREPO="$TMP/plain"; mkdir -p "$NOREPO"
+bash_case SILENT "gh pr create" "outside any git repo → fail open" "$NOREPO"
+check SILENT "garbage stdin → fail open" "not json"
+
+echo "--- partial, then full reviews ---"
+( cd "$REPO" && bash "$RECORD" code-review "clean" >/dev/null )
+( cd "$REPO" && bash "$RECORD" security-review "clean" >/dev/null )
+bash_case DENY "gh pr create" "two of three recorded"
+out=$(jq -n --arg d "$REPO" '{tool_name:"Bash",tool_input:{command:"gh pr create"},cwd:$d}' | (cd "$REPO" && bash "$GATE"))
+assert "deny names only the missing review" sh -c 'printf "%s" "$1" | grep -q "missing required reviews: staff-eng-pre-flight\." ' _ "$out"
+( cd "$REPO" && bash "$RECORD" staff-eng-pre-flight "READY" >/dev/null )
+bash_case SILENT "gh pr create" "all three recorded"
+bash_case SILENT "git push -u origin br" "push after all three: no nudge"
+mcp_case SILENT mcp__github__create_pull_request '{}' "MCP create after all three"
+
+echo "--- new commit invalidates ---"
+echo y >> "$REPO/f"; git -C "$REPO" commit -qam change
+bash_case DENY "gh pr create" "new HEAD needs reviews again"
+
+echo "--- legacy staff-eng sentinel counts ---"
+( cd "$REPO" && bash "$RECORD" code-review >/dev/null && bash "$RECORD" security-review >/dev/null )
+mkdir -p "$HOME/.claude/.staff-preflight"
+touch "$HOME/.claude/.staff-preflight/$(git -C "$REPO" rev-parse HEAD).done"
+bash_case SILENT "gh pr create" "~/.claude/.staff-preflight sentinel accepted"
+
+echo "--- worktrees ---"
+WT="$TMP/app-wt"
+git -C "$REPO" worktree add -q -b feature "$WT" 2>/dev/null
+echo z >> "$WT/f"; git -C "$WT" commit -qam wt
+bash_case DENY "gh pr create" "worktree HEAD unreviewed" "$WT"
+for r in staff-eng-pre-flight code-review security-review; do ( cd "$WT" && bash "$RECORD" "$r" >/dev/null ); done
+bash_case SILENT "gh pr create" "reviews recorded in worktree" "$WT"
+assert "markers live in the shared .git dir" test -d "$REPO/.git/review-gate/code-review"
+echo w >> "$REPO/f"; git -C "$REPO" commit -qam primary
+bash_case SILENT "gh pr create --head feature" "primary checkout cleared via sibling worktree"
+
+echo "--- record-review.sh ---"
+assert "rejects unknown review" sh -c '! (cd "$1" && bash "$2" lint)' _ "$REPO" "$RECORD"
+assert "rejects outside a repo" sh -c '! (cd "$1" && bash "$2" code-review)' _ "$NOREPO" "$RECORD"
+
+echo "--- install-review-gate ---"
+TGT=$(new_repo target)
+mkdir -p "$TGT/.claude"
+cat > "$TGT/.claude/settings.json" <<'JSON'
+{"model":"opus","permissions":{"allow":["Bash(ls:*)"],"deny":["Read(.env)"]},
+ "hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo other"}]}],
+          "Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]}}
+JSON
+bash "$INSTALL" "$TGT" >/dev/null
+bash "$INSTALL" "$TGT" >/dev/null   # second run must not duplicate
+S="$TGT/.claude/settings.json"
+assert "copies executable gate" test -x "$TGT/.claude/hooks/review-gate.sh"
+assert "copies executable recorder" test -x "$TGT/.claude/hooks/record-review.sh"
+assert "keeps existing keys" jq -e '.model == "opus" and .permissions.deny == ["Read(.env)"] and (.hooks.Stop | length == 1)' "$S"
+assert "keeps other PreToolUse hooks" jq -e '[.hooks.PreToolUse[].hooks[].command] | index("echo other") != null' "$S"
+assert "one gate entry after two runs" jq -e '[.hooks.PreToolUse[].hooks[].command | select(test("review-gate"))] | length == 1' "$S"
+assert "allow list deduped" jq -e '.permissions.allow | length == 3' "$S"
+assert "enables mattpocock-skills" jq -e '.enabledPlugins["mattpocock-skills@claude-plugins-official"] == true' "$S"
+NEW=$(new_repo fresh)
+bash "$INSTALL" "$NEW" >/dev/null
+assert "creates settings.json when absent" jq -e '.hooks.PreToolUse | length == 1' "$NEW/.claude/settings.json"
+# The installed copy, invoked the way settings.json invokes it, still gates.
+out=$(jq -n --arg d "$NEW" '{tool_name:"Bash",tool_input:{command:"gh pr create"},cwd:$d}' \
+  | (cd "$NEW" && CLAUDE_PROJECT_DIR="$NEW" bash -c "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$NEW/.claude/settings.json")"))
+assert "installed hook command denies" test "$(outcome "$out")" = DENY
+bash "$INSTALL" --dry-run "$(new_repo dry)" >/dev/null
+assert "dry run writes nothing" test ! -e "$TMP/dry/.claude"
+
+echo
+echo "Results: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

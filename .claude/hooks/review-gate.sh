@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# review-gate.sh — PreToolUse hook: no PR goes out until three reviews ran on HEAD.
+#
+# Committed per repo at .claude/hooks/review-gate.sh (installed from mac-setup's
+# claude-harness/review-gate/ by bin/install-review-gate) so local AND cloud
+# Claude Code sessions both load it. Source of truth lives in mac-setup; edit
+# there and re-run the installer, never edit a repo's copy by hand.
+#
+# Required reviews, each recorded per HEAD SHA by .claude/hooks/record-review.sh:
+#   staff-eng-pre-flight   the staff-eng-pre-flight skill (Definition of Done)
+#   code-review            /mattpocock-skills:code-review
+#   security-review        /security-review
+#
+# Markers: <git-common-dir>/review-gate/<review>/<sha>. Inside .git, so they are
+# never committed and are shared by every worktree of the repo. A new commit is
+# a new SHA, so the reviews run again whenever the code changes.
+#
+# Input:  hook JSON on stdin { tool_name, tool_input, cwd }
+# Output: HARD BLOCK   → deny JSON, exit 0   (PR create/ready, reviewer requests)
+#         SOFT NUDGE   → additionalContext JSON, exit 0   (git push)
+#         SILENT ALLOW → nothing, exit 0
+#         INTERNAL ERROR → fail OPEN (silent allow). A gate bug must never block
+#         every PR; the deny path is the only one that emits output.
+#
+# No env-var bypass, on purpose: a subagent once used one to publish a PR
+# without running the gate. The only way through is recorded markers.
+#
+# Must stay bash 3.2 compatible (macOS /bin/bash): no assoc arrays, no mapfile.
+
+set -uo pipefail
+trap 'exit 0' ERR
+
+REVIEWS="staff-eng-pre-flight code-review security-review"
+
+INPUT=$(cat 2>/dev/null || true)
+[ -z "$INPUT" ] && exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+
+TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // ""' 2>/dev/null) || exit 0
+HOOK_CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // ""' 2>/dev/null) || HOOK_CWD=""
+[ -n "$HOOK_CWD" ] || HOOK_CWD="$PWD"
+
+has() { printf '%s' "$1" | grep -qE -- "$2"; }
+
+# ── Classification ────────────────────────────────────────────────────────────
+# Echoes hard-block | soft-nudge | silent.
+classify_bash() {
+  local cmd="$1"
+
+  # Read-only / reviewing someone else's PR.
+  if has "$cmd" 'gh[[:space:]]+pr[[:space:]]+(view|list|checks|diff|status|review)([[:space:]]|$)'; then
+    echo silent; return
+  fi
+  # Remote branch deletes belong to another hook.
+  if has "$cmd" 'git[[:space:]]+push[[:space:]]+[^[:space:]]+[[:space:]]+(--delete|-d)[[:space:]]+' \
+    || has "$cmd" 'git[[:space:]]+push[[:space:]]+[^[:space:]]+[[:space:]]+:[^[:space:]]'; then
+    echo silent; return
+  fi
+
+  if has "$cmd" 'gh[[:space:]]+pr[[:space:]]+(create|ready)([[:space:]]|$)'; then
+    echo hard-block; return
+  fi
+  if has "$cmd" 'gh[[:space:]]+pr[[:space:]]+edit([[:space:]]|$)' \
+    && has "$cmd" '(--add-reviewer|--reviewer)([[:space:]]|=|$)'; then
+    echo hard-block; return
+  fi
+
+  if has "$cmd" 'gh[[:space:]]+api([[:space:]]|$)'; then
+    local is_get=0 writes=0
+    if has "$cmd" '(-X|--method)[[:space:]=]*(GET|get)([[:space:]]|$)'; then is_get=1; fi
+    if has "$cmd" '(-X|--method)[[:space:]=]*(POST|PUT|PATCH|post|put|patch)([[:space:]]|$)' \
+      || has "$cmd" '[[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$)'; then
+      writes=1
+    fi
+    if [ "$is_get" -eq 0 ] && [ "$writes" -eq 1 ]; then
+      # Open a PR: POST repos/{o}/{r}/pulls
+      if has "$cmd" 'repos/[^[:space:]/]+/[^[:space:]/]+/pulls/?([[:space:]?"'"'"']|$)'; then
+        echo hard-block; return
+      fi
+      # Request reviewers / mark ready (REST or the ccr GraphQL proxies)
+      if has "$cmd" '/(requested_reviewers|ready_for_review)([[:space:]/?"'"'"']|$)'; then
+        echo hard-block; return
+      fi
+      # Un-draft through a PATCH of the PR
+      if has "$cmd" 'pulls/[0-9]+' && has "$cmd" 'draft[[:space:]]*=[[:space:]]*false'; then
+        echo hard-block; return
+      fi
+    fi
+  fi
+
+  if has "$cmd" 'git[[:space:]]+push([[:space:]]|$)'; then
+    echo soft-nudge; return
+  fi
+  echo silent
+}
+
+classify_mcp() {
+  local tool="$1"
+  # Only GitHub MCP servers (mcp__github__*, mcp__claude_ai_GitHub__*, ...).
+  has "$tool" '^mcp__[^_]*[Gg]it[Hh]ub[^_]*__' || { echo silent; return; }
+  local name="${tool##*__}"
+  case "$name" in
+    create_pull_request|request_copilot_review|request_reviewers|request_pull_request_review|mark_pr_ready_for_review|ready_for_review)
+      echo hard-block; return ;;
+    update_pull_request)
+      if printf '%s' "$INPUT" | jq -e '(.tool_input.draft == false) or ((.tool_input.reviewers // []) | length > 0)' >/dev/null 2>&1; then
+        echo hard-block; return
+      fi ;;
+  esac
+  echo silent
+}
+
+CMD=""
+case "$TOOL" in
+  Bash)
+    CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null) || exit 0
+    [ -z "$CMD" ] && exit 0
+    # Classify with multi-word quoted text blanked out, so a commit message or
+    # PR body that merely mentions "gh pr create" doesn't trip the gate. Quoted
+    # tokens without whitespace (an endpoint, a method, a field) are kept, so
+    # quoting them can't sneak a PR past the gate.
+    CMD_BARE="$CMD"
+    if command -v perl >/dev/null 2>&1; then
+      # One left-to-right pass, so "don't" inside double quotes stays balanced.
+      strip='s/('"'"'[^'"'"']*'"'"'|"(?:[^"\\]|\\.)*")/ $1 =~ m{\s} ? q("") : $1 /gse'
+      CMD_BARE=$(printf '%s' "$CMD" | perl -0pe "$strip" 2>/dev/null) || CMD_BARE="$CMD"
+    fi
+    # Quoted text that is itself run (bash -c "...", eval "...") is a command.
+    if has "$CMD" '(^|[^[:alnum:]_])((ba|z)?sh[[:space:]]+-[[:alpha:]]*c|eval)[[:space:]]'; then
+      CMD_BARE="$CMD"
+    fi
+    CLASS=$(classify_bash "$CMD_BARE")
+    ;;
+  mcp__*)
+    CLASS=$(classify_mcp "$TOOL")
+    ;;
+  *)
+    exit 0 ;;
+esac
+[ "$CLASS" = "silent" ] && exit 0
+
+# ── Which checkout does the command act on? ───────────────────────────────────
+target_dir="$HOOK_CWD"
+if [ -n "$CMD" ]; then
+  if has "$CMD" '(^|[;&|[:space:]])cd[[:space:]]+[^[:space:];&|]+[[:space:]]*(&&|;)'; then
+    d=$(printf '%s' "$CMD" | sed -nE 's/.*(^|[;&|[:space:]])cd[[:space:]]+([^[:space:];&|]+)[[:space:]]*(&&|;).*/\2/p' | head -n1)
+    d="${d/#\~/$HOME}"
+    case "$d" in /*) ;; *) d="$HOOK_CWD/$d" ;; esac
+    [ -d "$d" ] && target_dir="$d"
+  elif has "$CMD" 'git[[:space:]]+-C[[:space:]]+[^[:space:]]+'; then
+    d=$(printf '%s' "$CMD" | sed -nE 's/.*git[[:space:]]+-C[[:space:]]+([^[:space:]]+).*/\1/p' | head -n1)
+    d="${d/#\~/$HOME}"
+    case "$d" in /*) ;; *) d="$HOOK_CWD/$d" ;; esac
+    [ -d "$d" ] && target_dir="$d"
+  fi
+fi
+
+SHA=$(git -C "$target_dir" rev-parse HEAD 2>/dev/null) || SHA=""
+COMMON=$(git -C "$target_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || COMMON=""
+# Not in a repo we can resolve: nothing to check against → fail open.
+[ -n "$SHA" ] && [ -n "$COMMON" ] || exit 0
+
+MARKER_ROOT="$COMMON/review-gate"
+
+review_done() { # review sha
+  [ -f "$MARKER_ROOT/$1/$2" ] && return 0
+  # The staff-eng skill's own sentinel (dotfiles copy and claude.ai copy alike).
+  [ "$1" = "staff-eng-pre-flight" ] && [ -f "$HOME/.claude/.staff-preflight/$2.done" ] && return 0
+  return 1
+}
+
+missing_for() { # sha → space-separated missing reviews
+  local r out=""
+  for r in $REVIEWS; do
+    review_done "$r" "$1" || out="$out $r"
+  done
+  printf '%s' "${out# }"
+}
+
+MISSING=$(missing_for "$SHA")
+[ -z "$MISSING" ] && exit 0
+
+# Worktree fallback: the command may run from a sibling checkout of the same
+# repo (e.g. the primary clone) while the reviewed work sits in a worktree.
+# Accept if that worktree's HEAD has all three reviews.
+# Only a worktree whose branch the command names (--head <branch>, or the
+# GitHub MCP "head" field) counts, so an unreviewed checkout can't ride on a
+# reviewed sibling.
+HEAD_ARG=$(printf '%s' "$INPUT" | jq -r '.tool_input.head // ""' 2>/dev/null) || HEAD_ARG=""
+names_branch() {
+  [ -n "$1" ] || return 1
+  [ "$HEAD_ARG" = "$1" ] || [ "${HEAD_ARG##*:}" = "$1" ] && return 0
+  [ -n "$CMD" ] && has " $CMD " "[[:space:]=:]$1([[:space:]]|\$)"
+}
+wt_sha=""
+while read -r kw val; do
+  case "$kw" in
+    HEAD) wt_sha="$val" ;;
+    branch)
+      br="${val#refs/heads/}"
+      if [ -n "$wt_sha" ] && [ "$wt_sha" != "$SHA" ] && names_branch "$br" \
+        && [ -z "$(missing_for "$wt_sha")" ]; then
+        echo "review-gate: cleared via worktree $br at $wt_sha (command checkout HEAD $SHA was not reviewed)" >&2
+        exit 0
+      fi ;;
+  esac
+done < <(git -C "$target_dir" worktree list --porcelain 2>/dev/null)
+
+# ── Explain what is missing ───────────────────────────────────────────────────
+SHORT=$(printf '%s' "$SHA" | cut -c1-12)
+steps=""
+for r in $MISSING; do
+  case "$r" in
+    staff-eng-pre-flight)
+      steps="$steps
+- staff-eng-pre-flight: run the staff-eng-pre-flight skill (anthropic-skills:staff-eng-pre-flight). On a READY verdict it records itself; otherwise record with: .claude/hooks/record-review.sh staff-eng-pre-flight \"READY: <summary>\"" ;;
+    code-review)
+      steps="$steps
+- code-review: run /mattpocock-skills:code-review against the merge-base with the default branch, then: .claude/hooks/record-review.sh code-review \"<verdict>\"" ;;
+    security-review)
+      steps="$steps
+- security-review: run /security-review, then: .claude/hooks/record-review.sh security-review \"<verdict>\"" ;;
+  esac
+done
+
+if [ "$CLASS" = "hard-block" ]; then
+  MSG="Review gate: HEAD $SHORT is missing required reviews: $MISSING.
+Run each missing review on the current HEAD, fix or surface blocking findings to the user, and record it only after a clean result:$steps
+Then retry. A new commit (including a fix from a review) needs all three again. There is no bypass; a subagent must not record a review it did not run, and must hand control back to the user instead."
+  jq -n --arg reason "$MSG" \
+    '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":$reason}}'
+else
+  MSG="Review gate reminder (non-blocking): HEAD $SHORT has not had: $MISSING. Opening a PR, marking it ready or requesting reviewers will be blocked until these are recorded.$steps"
+  jq -n --arg ctx "$MSG" \
+    '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":$ctx}}'
+fi
+exit 0

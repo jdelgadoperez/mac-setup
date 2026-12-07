@@ -91,7 +91,7 @@ the action through:
 ```
 
 Writes `~/.claude/.staff-preflight/<HEAD-sha>.done`. Amend/add commits afterward → re-run (new SHA has no
-sentinel). Emergency bypass on the gated command: `STAFF_PREFLIGHT_SKIP=1`.
+sentinel).
 
 ## Definition of Done (run before declaring code complete)
 
