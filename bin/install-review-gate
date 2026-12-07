@@ -7,7 +7,7 @@
 #   .claude/hooks/review-gate.sh       the PreToolUse gate
 #   .claude/hooks/record-review.sh     records a finished review for HEAD
 #   .claude/hooks/review-gate-deps.sh  SessionStart check for jq/perl/git + skills
-#   .claude/skills/staff-eng-pre-flight, two-axis-code-review   the review skills
+#   .claude/skills/review-gate, staff-eng-pre-flight, two-axis-code-review   /review-gate + the reviews
 #   .claude/rules/review-gate.md       the rule, for sessions that skip hooks
 #   .claude/settings.json              hooks + permissions + plugin merged in
 #
@@ -24,7 +24,7 @@ while [ -L "$SELF" ]; do
 done
 ROOT="$(CDPATH= cd "$(dirname "$SELF")/.." && pwd)"
 SRC="$ROOT/claude-harness/review-gate"
-SKILLS="staff-eng-pre-flight two-axis-code-review"
+SKILLS="review-gate staff-eng-pre-flight two-axis-code-review"
 
 DRY_RUN=false
 repos=()

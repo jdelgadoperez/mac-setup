@@ -9,6 +9,10 @@ reviews have been recorded for the commit going out:
 | `code-review` | the repo's `two-axis-code-review` skill (or `/mattpocock-skills:code-review`) against the merge-base |
 | `security-review` | `/security-review` (built in) |
 
+`/review-gate` (the `review-gate` skill) runs all three: code review first in the main session, since it starts
+its own subagents and is the review most likely to change the code, then staff-eng pre-flight and security review
+in parallel subagents. It records each clean result; subagents never record.
+
 A plain `git push` only gets a reminder. Everything the gate needs is committed into each repo's `.claude/`, so
 cloud sessions (Claude Code on the web) get it without your user-level `~/.claude` or any plugin.
 
@@ -40,6 +44,7 @@ Project threads load a repo's `.claude/skills/` and `.claude/rules/` but not its
 | `review-gate.sh` | `.claude/hooks/review-gate.sh` | PreToolUse hook for `Bash` and GitHub MCP tools |
 | `record-review.sh` | `.claude/hooks/record-review.sh` | `record-review.sh <review> "<verdict>"` writes a marker for HEAD |
 | `review-gate-deps.sh` | `.claude/hooks/review-gate-deps.sh` | SessionStart hook: reports missing tools or skills |
+| `skills/review-gate/` | `.claude/skills/review-gate/` | `/review-gate`: runs and records all three reviews |
 | `skills/staff-eng-pre-flight/` | `.claude/skills/staff-eng-pre-flight/` | Staff-eng lens + bundled anti-pattern template |
 | `skills/two-axis-code-review/` | `.claude/skills/two-axis-code-review/` | Standards + spec review (MIT, vendored) |
 | `rules/review-gate.md` | `.claude/rules/review-gate.md` | The rule, for sessions that don't run hooks |

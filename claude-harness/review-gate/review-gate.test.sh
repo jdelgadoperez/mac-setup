@@ -230,6 +230,7 @@ assert "old gate hook replaced, sibling kept" jq -e '[.hooks.PreToolUse[].hooks[
 assert "one gate entry after two runs" jq -e '[.hooks.PreToolUse[].hooks[].command | select(test("review-gate"))] | length == 1' "$S"
 assert "allow list deduped" jq -e '.permissions.allow | length == 3' "$S"
 assert "copies deps check" test -x "$TGT/.claude/hooks/review-gate-deps.sh"
+assert "copies /review-gate wrapper skill" grep -q "^name: review-gate$" "$TGT/.claude/skills/review-gate/SKILL.md"
 assert "copies staff-eng skill" test -f "$TGT/.claude/skills/staff-eng-pre-flight/SKILL.md"
 assert "copies anti-pattern template" test -f "$TGT/.claude/skills/staff-eng-pre-flight/antipatterns.md"
 assert "copies code-review skill with license" test -f "$TGT/.claude/skills/two-axis-code-review/LICENSE"
