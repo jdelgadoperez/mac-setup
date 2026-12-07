@@ -76,6 +76,8 @@ Alternatively, `run.sh` orchestrates the setup in this order:
   - `nerdtopia.zsh` - Nerd font and display utilities
   - `zsh-syntax-highlighting.zsh` - Syntax highlighting customization
 
+- **`claude-harness/`**: Claude Code harnesses committed into other repos' `.claude/` (see `review-gate/`)
+
 - **`ai/`**: AI tool configurations (MCP plugins for Claude Desktop)
 
 - **`scripts/`**: macOS system preference automation

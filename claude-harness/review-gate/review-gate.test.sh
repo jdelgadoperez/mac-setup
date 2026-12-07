@@ -108,6 +108,27 @@ bash_case SILENT "$HEREDOC_COMMIT" "heredoc commit message mentioning gh pr crea
 bash_case DENY 'gh api "repos/o/r/pulls" -X "POST" -f title=x' "quoted endpoint still gated"
 bash_case DENY 'bash -c "gh pr create --fill"' "bash -c still gated"
 bash_case DENY "eval 'gh pr ready 12'" "eval still gated"
+bash_case DENY "gh pr new --fill" "gh pr new (alias of create)"
+bash_case DENY "gh -R o/r pr create --fill" "global flag before pr"
+bash_case DENY "gh pr view 1 || gh pr create --fill" "read-only command chained in front"
+bash_case DENY "git push origin --delete old && gh pr create" "branch delete chained in front"
+bash_case DENY 'URL="$(gh pr create --fill)"' "command substitution in quotes"
+bash_case DENY "gh api graphql -f query='mutation { createPullRequest(input: {}) { pullRequest { url } } }'" "GraphQL createPullRequest"
+bash_case DENY "gh api graphql -f query='mutation { requestReviews(input: {}) { clientMutationId } }'" "GraphQL requestReviews"
+bash_case DENY "curl -s -X POST -H 'Authorization: token x' https://api.github.com/repos/o/r/pulls -d @body.json" "curl POST pulls"
+bash_case DENY "bash <<EOF
+gh pr create --fill
+EOF" "heredoc fed to a shell"
+mcp_case DENY mcp__claude_ai_GitHub__create_pull_request '{}' "claude.ai GitHub connector"
+mcp_case DENY mcp__plugin_github_github__create_pull_request '{}' "GitHub plugin MCP"
+bash_case SILENT "cat > notes.md <<EOF
+next: gh pr create, gh pr ready
+EOF" "heredoc notes mentioning gh pr create"
+bash_case SILENT "git commit -F - <<'MSG'
+chore: then gh pr new
+MSG" "commit -F heredoc"
+bash_case SILENT "gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { pullRequests(first: 1) { nodes { url } } } }'" "GraphQL read query"
+bash_case SILENT "curl -s https://api.github.com/repos/o/r/pulls" "curl GET pulls"
 bash_case SILENT "ls -la"
 mcp_case SILENT mcp__github__update_pull_request '{"title":"new"}' "GitHub MCP title edit"
 mcp_case SILENT mcp__github__get_pull_request '{}' "GitHub MCP read"
@@ -147,6 +168,13 @@ bash_case SILENT "gh pr create" "reviews recorded in worktree" "$WT"
 assert "markers live in the shared .git dir" test -d "$REPO/.git/review-gate/code-review"
 echo w >> "$REPO/f"; git -C "$REPO" commit -qam primary
 bash_case SILENT "gh pr create --head feature" "primary checkout cleared via sibling worktree"
+mcp_case SILENT mcp__github__create_pull_request '{"head":"feature"}' "MCP head names the reviewed branch"
+echo v >> "$WT/f"; git -C "$WT" commit -qam unreviewed
+bash_case DENY "gh pr create --head feature" "named branch moved on: needs review again"
+echo q >> "$REPO/f"; git -C "$REPO" commit -qam primary2
+for r in staff-eng-pre-flight code-review security-review; do ( cd "$REPO" && bash "$RECORD" "$r" >/dev/null ); done
+bash_case DENY "gh pr create --head feature" "reviewed HEAD can't open a PR for an unreviewed branch"
+bash_case DENY "gh api repos/o/r/pulls -f head=feature -f base=main -f title=x" "gh api head= field checked too"
 
 echo "--- record-review.sh ---"
 assert "rejects unknown review" sh -c '! (cd "$1" && bash "$2" lint)' _ "$REPO" "$RECORD"
@@ -157,7 +185,8 @@ TGT=$(new_repo target)
 mkdir -p "$TGT/.claude"
 cat > "$TGT/.claude/settings.json" <<'JSON'
 {"model":"opus","permissions":{"allow":["Bash(ls:*)"],"deny":["Read(.env)"]},
- "hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo other"}]}],
+ "hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo other"},
+                                                    {"type":"command","command":"bash old/review-gate.sh"}]}],
           "Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]}}
 JSON
 bash "$INSTALL" "$TGT" >/dev/null
@@ -167,12 +196,18 @@ assert "copies executable gate" test -x "$TGT/.claude/hooks/review-gate.sh"
 assert "copies executable recorder" test -x "$TGT/.claude/hooks/record-review.sh"
 assert "keeps existing keys" jq -e '.model == "opus" and .permissions.deny == ["Read(.env)"] and (.hooks.Stop | length == 1)' "$S"
 assert "keeps other PreToolUse hooks" jq -e '[.hooks.PreToolUse[].hooks[].command] | index("echo other") != null' "$S"
+assert "old gate hook replaced, sibling kept" jq -e '[.hooks.PreToolUse[].hooks[].command] | (index("bash old/review-gate.sh") == null) and (index("echo other") != null)' "$S"
 assert "one gate entry after two runs" jq -e '[.hooks.PreToolUse[].hooks[].command | select(test("review-gate"))] | length == 1' "$S"
 assert "allow list deduped" jq -e '.permissions.allow | length == 3' "$S"
 assert "enables mattpocock-skills" jq -e '.enabledPlugins["mattpocock-skills@claude-plugins-official"] == true' "$S"
 NEW=$(new_repo fresh)
 bash "$INSTALL" "$NEW" >/dev/null
 assert "creates settings.json when absent" jq -e '.hooks.PreToolUse | length == 1' "$NEW/.claude/settings.json"
+LINKDIR="$TMP/linkbin"; mkdir -p "$LINKDIR"
+REL=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$INSTALL" "$LINKDIR")
+ln -sf "$REL" "$LINKDIR/irg"
+LNK=$(new_repo vialink)
+assert "runs through a relative symlink" sh -c '(cd / && "$1" "$2")' _ "$LINKDIR/irg" "$LNK"
 # The installed copy, invoked the way settings.json invokes it, still gates.
 out=$(jq -n --arg d "$NEW" '{tool_name:"Bash",tool_input:{command:"gh pr create"},cwd:$d}' \
   | (cd "$NEW" && CLAUDE_PROJECT_DIR="$NEW" bash -c "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$NEW/.claude/settings.json")"))

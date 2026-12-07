@@ -42,34 +42,38 @@ HOOK_CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // ""' 2>/dev/null) || HOOK_CWD=""
 
 has() { printf '%s' "$1" | grep -qE -- "$2"; }
 
+# `gh` plus any global flags before the subcommand (gh -R o/r pr create ...).
+GH='gh[[:space:]]+([^|;&()]*[[:space:]])?'
+
 # ── Classification ────────────────────────────────────────────────────────────
-# Echoes hard-block | soft-nudge | silent.
+# Echoes hard-block | soft-nudge | silent. $1 = command with prose blanked out
+# (see strip below), $2 = raw command, for GraphQL bodies that live in quotes.
 classify_bash() {
-  local cmd="$1"
+  local cmd="$1" raw="$2"
 
-  # Read-only / reviewing someone else's PR.
-  if has "$cmd" 'gh[[:space:]]+pr[[:space:]]+(view|list|checks|diff|status|review)([[:space:]]|$)'; then
-    echo silent; return
-  fi
-  # Remote branch deletes belong to another hook.
-  if has "$cmd" 'git[[:space:]]+push[[:space:]]+[^[:space:]]+[[:space:]]+(--delete|-d)[[:space:]]+' \
-    || has "$cmd" 'git[[:space:]]+push[[:space:]]+[^[:space:]]+[[:space:]]+:[^[:space:]]'; then
-    echo silent; return
-  fi
-
-  if has "$cmd" 'gh[[:space:]]+pr[[:space:]]+(create|ready)([[:space:]]|$)'; then
+  # Hard-block patterns are checked first and anywhere in the command, so a
+  # read-only command chained in front (gh pr view 1 || gh pr create) can't
+  # shadow them.
+  if has "$cmd" "${GH}pr[[:space:]]+(create|new|ready)([[:space:]]|\$)"; then
     echo hard-block; return
   fi
-  if has "$cmd" 'gh[[:space:]]+pr[[:space:]]+edit([[:space:]]|$)' \
+  if has "$cmd" "${GH}pr[[:space:]]+edit([[:space:]]|\$)" \
     && has "$cmd" '(--add-reviewer|--reviewer)([[:space:]]|=|$)'; then
     echo hard-block; return
   fi
 
-  if has "$cmd" 'gh[[:space:]]+api([[:space:]]|$)'; then
+  # REST/GraphQL calls: gh api, or curl/wget/httpie against api.github.com.
+  if has "$cmd" "${GH}api([[:space:]]|\$)" \
+    || { has "$cmd" '(^|[^[:alnum:]_])(curl|wget|http|https|xh)[[:space:]]' && has "$raw" 'api\.github\.com'; }; then
+    # GraphQL mutations sit inside a quoted query, so match the raw command.
+    if has "$raw" 'graphql' \
+      && has "$raw" '(createPullRequest|requestReviews|requestReviewsByLogin|markPullRequestReadyForReview)'; then
+      echo hard-block; return
+    fi
     local is_get=0 writes=0
-    if has "$cmd" '(-X|--method)[[:space:]=]*(GET|get)([[:space:]]|$)'; then is_get=1; fi
-    if has "$cmd" '(-X|--method)[[:space:]=]*(POST|PUT|PATCH|post|put|patch)([[:space:]]|$)' \
-      || has "$cmd" '[[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$)'; then
+    if has "$cmd" '(-X|--method|--request)[[:space:]=]*(GET|get)([[:space:]]|$)'; then is_get=1; fi
+    if has "$cmd" '(-X|--method|--request)[[:space:]=]*(POST|PUT|PATCH|post|put|patch)([[:space:]]|$)' \
+      || has "$cmd" '[[:space:]](-f|-F|-d|--field|--raw-field|--input|--data[^[:space:]]*|--json)([[:space:]=]|$)'; then
       writes=1
     fi
     if [ "$is_get" -eq 0 ] && [ "$writes" -eq 1 ]; then
@@ -82,13 +86,15 @@ classify_bash() {
         echo hard-block; return
       fi
       # Un-draft through a PATCH of the PR
-      if has "$cmd" 'pulls/[0-9]+' && has "$cmd" 'draft[[:space:]]*=[[:space:]]*false'; then
+      if has "$cmd" 'pulls/[0-9]+' && has "$raw" 'draft[[:space:]"'"'"':=]*false'; then
         echo hard-block; return
       fi
     fi
   fi
 
-  if has "$cmd" 'git[[:space:]]+push([[:space:]]|$)'; then
+  # Plain pushes get a reminder; remote branch deletes belong to another hook.
+  if has "$cmd" 'git[[:space:]]+push([[:space:]]|$)' \
+    && ! has "$cmd" 'git[[:space:]]+push[[:space:]]+[^[:space:]]+[[:space:]]+((--delete|-d)[[:space:]]+|:[^[:space:]])'; then
     echo soft-nudge; return
   fi
   echo silent
@@ -96,8 +102,9 @@ classify_bash() {
 
 classify_mcp() {
   local tool="$1"
-  # Only GitHub MCP servers (mcp__github__*, mcp__claude_ai_GitHub__*, ...).
-  has "$tool" '^mcp__[^_]*[Gg]it[Hh]ub[^_]*__' || { echo silent; return; }
+  # Only GitHub MCP servers: mcp__github__*, mcp__claude_ai_GitHub__*,
+  # mcp__plugin_github_github__*, ... The tool name is after the last "__".
+  has "$tool" '^mcp__.*[Gg]it[Hh]ub.*__' || { echo silent; return; }
   local name="${tool##*__}"
   case "$name" in
     create_pull_request|request_copilot_review|request_reviewers|request_pull_request_review|mark_pr_ready_for_review|ready_for_review)
@@ -115,21 +122,25 @@ case "$TOOL" in
   Bash)
     CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null) || exit 0
     [ -z "$CMD" ] && exit 0
-    # Classify with multi-word quoted text blanked out, so a commit message or
-    # PR body that merely mentions "gh pr create" doesn't trip the gate. Quoted
-    # tokens without whitespace (an endpoint, a method, a field) are kept, so
+    # Classify with prose blanked out, so a commit message, PR body or notes
+    # file that merely mentions "gh pr create" doesn't trip the gate:
+    #  - heredoc bodies are dropped;
+    #  - quoted strings containing whitespace are blanked, unless they hold a
+    #    command substitution ($( or `), which runs.
+    # Quoted tokens without whitespace (an endpoint, a method) are kept, so
     # quoting them can't sneak a PR past the gate.
     CMD_BARE="$CMD"
     if command -v perl >/dev/null 2>&1; then
-      # One left-to-right pass, so "don't" inside double quotes stays balanced.
-      strip='s/('"'"'[^'"'"']*'"'"'|"(?:[^"\\]|\\.)*")/ $1 =~ m{\s} ? q("") : $1 /gse'
+      strip='s/(<<-?[ \t]*(["'"'"']?)(\w+)\2)[^\n]*\n(?:.*?\n)??[ \t]*\3[ \t]*(?=\n|\z)/$1/gs;
+             s/('"'"'[^'"'"']*'"'"'|"(?:[^"\\]|\\.)*")/ do { my $q = $1; ($q =~ m{\s} and $q !~ m{\$\(|`}) ? q("") : $q } /gse'
       CMD_BARE=$(printf '%s' "$CMD" | perl -0pe "$strip" 2>/dev/null) || CMD_BARE="$CMD"
     fi
-    # Quoted text that is itself run (bash -c "...", eval "...") is a command.
-    if has "$CMD" '(^|[^[:alnum:]_])((ba|z)?sh[[:space:]]+-[[:alpha:]]*c|eval)[[:space:]]'; then
+    # Text handed to a shell (bash -c "...", eval, sh <<EOF, | sh) is a command.
+    if has "$CMD" '(^|[^[:alnum:]_])((ba|z)?sh[[:space:]]+-[[:alpha:]]*c|eval|(ba|z)?sh[[:space:]]*<<)' \
+      || has "$CMD" '\|[[:space:]]*(ba|z)?sh([[:space:]]|$)'; then
       CMD_BARE="$CMD"
     fi
-    CLASS=$(classify_bash "$CMD_BARE")
+    CLASS=$(classify_bash "$CMD_BARE" "$CMD")
     ;;
   mcp__*)
     CLASS=$(classify_mcp "$TOOL")
@@ -155,10 +166,27 @@ if [ -n "$CMD" ]; then
   fi
 fi
 
-SHA=$(git -C "$target_dir" rev-parse HEAD 2>/dev/null) || SHA=""
 COMMON=$(git -C "$target_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || COMMON=""
 # Not in a repo we can resolve: nothing to check against → fail open.
-[ -n "$SHA" ] && [ -n "$COMMON" ] || exit 0
+[ -n "$COMMON" ] || exit 0
+
+# ── Which commit goes out? ────────────────────────────────────────────────────
+# A PR opened from a named branch (--head/-H <br>, -f head=<br>, MCP "head")
+# ships that branch's tip, not this checkout's HEAD, so review that commit.
+# This also covers opening a PR for a worktree's branch from the primary clone.
+HEAD_BRANCH=$(printf '%s' "$INPUT" | jq -r '.tool_input.head // ""' 2>/dev/null) || HEAD_BRANCH=""
+if [ -z "$HEAD_BRANCH" ] && [ -n "$CMD" ]; then
+  HEAD_BRANCH=$(printf '%s' "$CMD" | sed -nE 's/.*(--head[=[:space:]]+|[[:space:]]-H[[:space:]]+|[[:space:]]head=)["'"'"']?([^[:space:]"'"'"';&|]+).*/\2/p' | head -n1)
+fi
+HEAD_BRANCH="${HEAD_BRANCH##*:}"   # owner:branch → branch
+SHA=""
+if [ -n "$HEAD_BRANCH" ]; then
+  SHA=$(git -C "$target_dir" rev-parse --verify -q "refs/heads/$HEAD_BRANCH^{commit}" 2>/dev/null) \
+    || SHA=$(git -C "$target_dir" rev-parse --verify -q "refs/remotes/origin/$HEAD_BRANCH^{commit}" 2>/dev/null) \
+    || SHA=""
+fi
+[ -n "$SHA" ] || SHA=$(git -C "$target_dir" rev-parse HEAD 2>/dev/null) || SHA=""
+[ -n "$SHA" ] || exit 0
 
 MARKER_ROOT="$COMMON/review-gate"
 
@@ -169,45 +197,16 @@ review_done() { # review sha
   return 1
 }
 
-missing_for() { # sha → space-separated missing reviews
-  local r out=""
-  for r in $REVIEWS; do
-    review_done "$r" "$1" || out="$out $r"
-  done
-  printf '%s' "${out# }"
-}
-
-MISSING=$(missing_for "$SHA")
+MISSING=""
+for r in $REVIEWS; do
+  review_done "$r" "$SHA" || MISSING="$MISSING $r"
+done
+MISSING="${MISSING# }"
 [ -z "$MISSING" ] && exit 0
-
-# Worktree fallback: the command may run from a sibling checkout of the same
-# repo (e.g. the primary clone) while the reviewed work sits in a worktree.
-# Accept if that worktree's HEAD has all three reviews.
-# Only a worktree whose branch the command names (--head <branch>, or the
-# GitHub MCP "head" field) counts, so an unreviewed checkout can't ride on a
-# reviewed sibling.
-HEAD_ARG=$(printf '%s' "$INPUT" | jq -r '.tool_input.head // ""' 2>/dev/null) || HEAD_ARG=""
-names_branch() {
-  [ -n "$1" ] || return 1
-  [ "$HEAD_ARG" = "$1" ] || [ "${HEAD_ARG##*:}" = "$1" ] && return 0
-  [ -n "$CMD" ] && has " $CMD " "[[:space:]=:]$1([[:space:]]|\$)"
-}
-wt_sha=""
-while read -r kw val; do
-  case "$kw" in
-    HEAD) wt_sha="$val" ;;
-    branch)
-      br="${val#refs/heads/}"
-      if [ -n "$wt_sha" ] && [ "$wt_sha" != "$SHA" ] && names_branch "$br" \
-        && [ -z "$(missing_for "$wt_sha")" ]; then
-        echo "review-gate: cleared via worktree $br at $wt_sha (command checkout HEAD $SHA was not reviewed)" >&2
-        exit 0
-      fi ;;
-  esac
-done < <(git -C "$target_dir" worktree list --porcelain 2>/dev/null)
 
 # ── Explain what is missing ───────────────────────────────────────────────────
 SHORT=$(printf '%s' "$SHA" | cut -c1-12)
+[ -n "$HEAD_BRANCH" ] && SHORT="$SHORT ($HEAD_BRANCH)"
 steps=""
 for r in $MISSING; do
   case "$r" in
@@ -224,13 +223,13 @@ for r in $MISSING; do
 done
 
 if [ "$CLASS" = "hard-block" ]; then
-  MSG="Review gate: HEAD $SHORT is missing required reviews: $MISSING.
-Run each missing review on the current HEAD, fix or surface blocking findings to the user, and record it only after a clean result:$steps
+  MSG="Review gate: commit $SHORT is missing required reviews: $MISSING.
+Run each missing review on that commit (check it out first if it isn't HEAD), fix or surface blocking findings to the user, and record it only after a clean result:$steps
 Then retry. A new commit (including a fix from a review) needs all three again. There is no bypass; a subagent must not record a review it did not run, and must hand control back to the user instead."
   jq -n --arg reason "$MSG" \
     '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":$reason}}'
 else
-  MSG="Review gate reminder (non-blocking): HEAD $SHORT has not had: $MISSING. Opening a PR, marking it ready or requesting reviewers will be blocked until these are recorded.$steps"
+  MSG="Review gate reminder (non-blocking): commit $SHORT has not had: $MISSING. Opening a PR, marking it ready or requesting reviewers will be blocked until these are recorded.$steps"
   jq -n --arg ctx "$MSG" \
     '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":$ctx}}'
 fi

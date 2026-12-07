@@ -15,7 +15,10 @@
 set -euo pipefail
 
 SELF="${BASH_SOURCE[0]}"
-while [ -L "$SELF" ]; do SELF="$(readlink "$SELF")"; done
+while [ -L "$SELF" ]; do
+  link="$(readlink "$SELF")"
+  case "$link" in /*) SELF="$link" ;; *) SELF="$(dirname "$SELF")/$link" ;; esac
+done
 ROOT="$(CDPATH= cd "$(dirname "$SELF")/.." && pwd)"
 SRC="$ROOT/claude-harness/review-gate"
 
@@ -34,11 +37,13 @@ command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 # Merge the fragment ($f) into existing settings ($s).
 MERGE='
   def uniq_keep_order: reduce .[] as $x ([]; if index([$x]) then . else . + [$x] end);
-  def is_gate: ([.hooks[]?.command // ""] | any(test("review-gate\\.sh")));
+  def is_gate: ((.command // "") | test("review-gate\\.sh"));
+  # Drop only earlier review-gate hooks; keep sibling hooks in the same entry.
+  def without_gate: map(.hooks = ((.hooks // []) | map(select(is_gate | not)))) | map(select(.hooks | length > 0));
   .[0] as $s | .[1] as $f
   | ($s * ($f | del(.hooks, .permissions)))
   | .hooks = (($s.hooks // {}) + {
-      PreToolUse: ((($s.hooks.PreToolUse // []) | map(select(is_gate | not))) + $f.hooks.PreToolUse)
+      PreToolUse: ((($s.hooks.PreToolUse // []) | without_gate) + $f.hooks.PreToolUse)
     })
   | .permissions = (($s.permissions // {}) + {
       allow: ((($s.permissions.allow // []) + $f.permissions.allow) | uniq_keep_order)

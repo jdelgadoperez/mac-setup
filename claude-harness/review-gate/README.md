@@ -45,8 +45,15 @@ bash claude-harness/review-gate/review-gate.test.sh
 
 - **No bypass.** There is no env var to skip the gate. Recorded markers are the only way through.
 - **Fails open.** The gate allows the command when it errors, can't parse its input, or isn't inside a git repo.
-- **Quoted text.** Multi-word quoted text, such as a commit message, is ignored when classifying a command.
-  `bash -c` and `eval` strings are still checked.
-- **Worktrees.** A reviewed sibling worktree clears the gate only when the command names that worktree's branch,
-  for example with `--head <branch>`.
+- **Prose is ignored.** Heredoc bodies and multi-word quoted strings, such as commit messages and notes files,
+  are blanked before classifying. Text handed to a shell (`bash -c`, `eval`, `sh <<EOF`, `| sh`) and command
+  substitutions (`"$(gh pr create)"`) are still checked.
+- **What is checked.** `gh pr create|new|ready` (global flags allowed), reviewer requests, `gh api`/`curl` REST
+  writes to `pulls`, `requested_reviewers` and `ready_for_review`, un-draft PATCHes, the GraphQL
+  `createPullRequest`/`requestReviews`/`markPullRequestReadyForReview` mutations, and GitHub MCP tools from any
+  server whose name contains "github".
+- **Which commit.** When the command names the PR's branch (`--head`/`-H`, `-f head=`, the MCP `head` field) and
+  that branch exists locally or on `origin`, its tip is what must be reviewed. Otherwise HEAD is.
+- **Honor system.** `record-review.sh` is pre-allowed so it doesn't prompt. The gate makes sure Claude is told to
+  run the reviews, but it can't prove they ran.
 - **Shell.** The scripts are bash 3.2 compatible (macOS `/bin/bash`) and need `git` 2.31+ and `jq`.
