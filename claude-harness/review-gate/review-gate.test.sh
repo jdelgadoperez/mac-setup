@@ -148,6 +148,13 @@ bash_case DENY "gh api --method DELETE repos/o/r/git/refs/heads/x; gh api repos/
 bash_case DENY "(gh pr create --fill)" "subshell parens"
 bash_case NUDGE "git push origin feat && git push origin -d old" "push + delete chained: still nudged"
 bash_case SILENT "legit push" "push needs git as a word"
+bash_case DENY 'gh pr edit 5 --body "$(cat body.md)" --add-reviewer bob' "substitution mid-command keeps the command whole"
+bash_case DENY 'curl -s -H "Authorization: Bearer $(gh auth token)" https://api.github.com/repos/o/r/pulls -d @b.json' "curl with token substitution"
+bash_case DENY 'gh api -X PATCH -f body="$(cat b.md)" repos/o/r/pulls/5 -F draft=false' "endpoint after a substitution"
+bash_case DENY "gh api -f 'title=a&b' -f head=x repos/o/r/pulls" "& inside a quoted token"
+bash_case DENY "gh pr create --fill 2>&1 | tee out.txt" "redirection and pipe"
+bash_case SILENT "gh pr list --json url --jq '.[] | .url'" "pipe inside a jq filter"
+bash_case SILENT 'git stash push -m wip' "git stash push isn't a push"
 QHD=$(printf "git commit -F - <<'EOF'\ndocs: mention gh pr create \\\\\nEOF")
 bash_case SILENT "$QHD" "backslash-newline inside a quoted heredoc"
 bash_case SILENT "ls -la"

@@ -57,7 +57,9 @@ bash claude-harness/review-gate/review-gate.test.sh
   it exists, else the local branch. Otherwise it checks HEAD. `record-review.sh` records HEAD, so check that
   branch out before reviewing it.
 - **Not gated.** `gh pr ready --undo` and `DELETE` calls, such as removing a requested reviewer, don't ship
-  anything, so they pass.
+  anything, so they pass. The exemption covers only that one command, not others chained with it.
+- **Simple commands.** The gate splits a command line on `;`, `&&`, `||`, `|` and `&` outside quotes, and treats each
+  `$( )` or backtick body as its own command, then classifies each one.
 - **Honor system.** `record-review.sh` is pre-allowed so it doesn't prompt. The gate makes sure Claude is told to
   run the reviews, but it can't prove they ran.
 - **Shell.** The scripts are bash 3.2 compatible (macOS `/bin/bash`) and need `git` 2.31+ and `jq`.

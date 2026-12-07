@@ -100,15 +100,43 @@ classify_segment() {
   # git global options (-C dir, -c k=v) may sit between git and push.
   local push_re='(^|[^[:alnum:]_.-])git([[:space:]]+-[cC][[:space:]]+[^[:space:]]+|[[:space:]]+--[a-z-]+(=[^[:space:]]+)?)*[[:space:]]+push'
   if has "$cmd" "${push_re}([[:space:]]|\$)" \
-    && ! has "$cmd" "${push_re}[^;&|]*[[:space:]]((--delete|-d)[[:space:]]|:[^[:space:]])"; then
+    && ! has "$cmd" "${push_re}.*[[:space:]]((--delete|-d)[[:space:]]|:[^[:space:]])"; then
     echo soft-nudge; return
   fi
   echo silent
 }
 
-# classify_bash: split the prose-free command into simple commands and take the
-# strongest verdict, so flags like --undo or -X DELETE only exempt their own
-# command and a read-only command chained in front can't shadow a PR command.
+# Splits a command into simple commands, one per line:
+#  - each $( ) / backtick substitution body becomes its own command, and is
+#    replaced by a placeholder so the command around it stays whole;
+#  - then it splits on ; & && | || and newlines outside quotes, keeping
+#    redirections such as 2>&1 and &> intact, and drops subshell parens.
+SPLIT_PL=$(cat <<'PERL'
+local $/; my $s = <STDIN>; my @subs;
+while ($s =~ s/\$\(([^()]*)\)/SUBST/) { push @subs, $1 }
+while ($s =~ s/`([^`]*)`/SUBST/) { push @subs, $1 }
+for my $part ($s, @subs) {
+  my @c = split //, $part; my ($cur, $q) = ('', '');
+  for (my $i = 0; $i < @c; $i++) {
+    my $ch = $c[$i];
+    if ($q) {
+      $q = '' if $ch eq $q && !($q eq '"' && $i > 0 && $c[$i-1] eq '\\');
+      $cur .= $ch; next;
+    }
+    if ($ch eq "'" || $ch eq '"') { $q = $ch; $cur .= $ch; next }
+    if ($ch eq '&' && (($i > 0 && $c[$i-1] =~ /[<>]/) || ($i + 1 < @c && $c[$i+1] eq '>'))) { $cur .= $ch; next }
+    if ($ch =~ /[;&|\n]/) { print "$cur\n"; $cur = ''; next }
+    if ($ch eq '(' || $ch eq ')') { $cur .= ' '; next }
+    $cur .= $ch;
+  }
+  print "$cur\n";
+}
+PERL
+)
+
+# classify_bash: classify each simple command and take the strongest verdict,
+# so flags like --undo or -X DELETE only exempt their own command and a
+# read-only command chained in front can't shadow a PR command.
 classify_bash() {
   local bare="$1" raw="$2" seg verdict best=silent
   while IFS= read -r seg; do
@@ -118,7 +146,7 @@ classify_bash() {
       hard-block) echo hard-block; return ;;
       soft-nudge) best=soft-nudge ;;
     esac
-  done < <(printf '%s\n' "$bare" | perl -pe 's/\|\||&&|[;|&()`\n]/\n/g' 2>/dev/null || printf '%s\n' "$bare")
+  done < <(printf '%s' "$bare" | perl -e "$SPLIT_PL" 2>/dev/null || printf '%s\n' "$bare")
   echo "$best"
 }
 
