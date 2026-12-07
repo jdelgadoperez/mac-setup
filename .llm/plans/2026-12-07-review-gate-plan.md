@@ -28,3 +28,14 @@ reviewers: staff-eng pre-flight, `/mattpocock-skills:code-review`, and `/securit
 
 - Should a plain `git push` be blocked too? For now it only gets a reminder.
 - Every fix commit re-requires all three reviews. Is that cost acceptable?
+
+## Update: bundled dependencies (Dec 7)
+
+Jess asked for each repo's harness to carry its own dependencies. Docs check: project cloud threads and
+multi-repo sessions load a repo's `.claude/skills/`, agents, commands, `CLAUDE.md` and `.claude/rules/`, but not
+its `settings.json` hooks. Jess chose "vendor skills plus a rules file":
+
+- `staff-eng-pre-flight` (dotfiles copy, records via `record-review.sh`, bundled anti-pattern template) and
+  `two-axis-code-review` (Matt Pocock's MIT `code-review`, renamed off the built-in) go into `.claude/skills/`.
+- `.claude/rules/review-gate.md` states the rule, so threads that skip hooks still follow it.
+- `review-gate-deps.sh` (SessionStart) reports missing jq/perl/git or skills, since the gate fails open without jq.

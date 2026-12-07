@@ -5,12 +5,33 @@ reviews have been recorded for the commit going out:
 
 | Review | How Claude runs it |
 |--------|--------------------|
-| `staff-eng-pre-flight` | the `staff-eng-pre-flight` skill (records itself on READY) |
-| `code-review` | `/mattpocock-skills:code-review` against the merge-base with the default branch |
-| `security-review` | `/security-review` |
+| `staff-eng-pre-flight` | the repo's `staff-eng-pre-flight` skill (or `anthropic-skills:staff-eng-pre-flight`) |
+| `code-review` | the repo's `two-axis-code-review` skill (or `/mattpocock-skills:code-review`) against the merge-base |
+| `security-review` | `/security-review` (built in) |
 
-A plain `git push` only gets a reminder. The harness is committed into each repo's `.claude/`, so cloud sessions
-(Claude Code on the web) get it as well as local ones. Your user-level `~/.claude` doesn't need it.
+A plain `git push` only gets a reminder. Everything the gate needs is committed into each repo's `.claude/`, so
+cloud sessions (Claude Code on the web) get it without your user-level `~/.claude` or any plugin.
+
+### Where it enforces
+
+| Session | Hook gate | Skills + rule |
+|---------|-----------|---------------|
+| Local Claude Code | yes | yes |
+| Single-repo cloud session | yes | yes |
+| Project cloud thread, or a multi-repo session | **no**: these don't run repo hooks | yes |
+
+Project threads load a repo's `.claude/skills/` and `.claude/rules/` but not its `settings.json` hooks
+([docs](https://code.claude.com/docs/en/claude-projects#what-threads-pick-up-from-your-repositories)). There,
+`.claude/rules/review-gate.md` tells Claude to run and record the three reviews, without a hard block.
+
+### Dependencies
+
+- **Skills:** vendored into `.claude/skills/`. `two-axis-code-review` is Matt Pocock's MIT-licensed `code-review`
+  skill, renamed so it doesn't clash with the built-in `/code-review`, with its `LICENSE` alongside.
+  `staff-eng-pre-flight` is the dotfiles copy, recording through `record-review.sh` and falling back to a bundled
+  `antipatterns.md` template when `~/.claude/staff-eng-antipatterns.md` doesn't exist.
+- **Tools:** `bash`, `git`, `jq` and `perl`. All four are in the Claude Code cloud image and on macOS. Without
+  `jq` the gate fails open, so `review-gate-deps.sh` (SessionStart) tells Claude what's missing.
 
 ## Files
 
@@ -18,7 +39,11 @@ A plain `git push` only gets a reminder. The harness is committed into each repo
 |------|--------------|------|
 | `review-gate.sh` | `.claude/hooks/review-gate.sh` | PreToolUse hook for `Bash` and GitHub MCP tools |
 | `record-review.sh` | `.claude/hooks/record-review.sh` | `record-review.sh <review> "<verdict>"` writes a marker for HEAD |
-| `settings.fragment.json` | merged into `.claude/settings.json` | Hook entry, recorder permission, `mattpocock-skills` plugin |
+| `review-gate-deps.sh` | `.claude/hooks/review-gate-deps.sh` | SessionStart hook: reports missing tools or skills |
+| `skills/staff-eng-pre-flight/` | `.claude/skills/staff-eng-pre-flight/` | Staff-eng lens + bundled anti-pattern template |
+| `skills/two-axis-code-review/` | `.claude/skills/two-axis-code-review/` | Standards + spec review (MIT, vendored) |
+| `rules/review-gate.md` | `.claude/rules/review-gate.md` | The rule, for sessions that don't run hooks |
+| `settings.fragment.json` | merged into `.claude/settings.json` | Hook entries, recorder permission, `mattpocock-skills` plugin |
 | `review-gate.test.sh` | not installed | Tests for the gate, recorder and installer |
 
 Markers live in `<git-common-dir>/review-gate/<review>/<sha>`. They are never committed, and all worktrees share
@@ -29,11 +54,12 @@ them. A new commit has a new SHA, so it needs all three reviews again. The skill
 
 ```bash
 install-review-gate --dry-run ~/projects/<repo>   # show the settings.json diff
-install-review-gate ~/projects/<repo>             # copy scripts, merge settings
+install-review-gate ~/projects/<repo>             # copy scripts, skills and rule, merge settings
 ```
 
 The installer merges into existing settings and replaces any older review-gate entry, so running it again
-upgrades the repo. Commit the result in that repo. Edit the scripts here, never a repo's copy.
+upgrades the repo. Commit the result in that repo. Edit the scripts and skills here, never a repo's copy. Re-sync `skills/staff-eng-pre-flight/` by hand when
+the dotfiles skill changes.
 
 ## Test
 

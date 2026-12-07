@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for review-gate.sh, record-review.sh and bin/install-review-gate.
+# Tests for review-gate.sh, record-review.sh, review-gate-deps.sh and bin/install-review-gate.
 # Self-contained: builds throwaway repos under mktemp and points HOME at a
 # temp dir, so real markers in ~/.claude are never read or touched.
 # Run: bash claude-harness/review-gate/review-gate.test.sh
@@ -9,6 +9,7 @@ HERE="$(CDPATH= cd "$(dirname "$0")" && pwd)"
 GATE="$HERE/review-gate.sh"
 RECORD="$HERE/record-review.sh"
 INSTALL="$HERE/../../bin/install-review-gate"
+DEPS="$HERE/review-gate-deps.sh"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -228,6 +229,13 @@ assert "keeps other PreToolUse hooks" jq -e '[.hooks.PreToolUse[].hooks[].comman
 assert "old gate hook replaced, sibling kept" jq -e '[.hooks.PreToolUse[].hooks[].command] | (index("bash old/review-gate.sh") == null) and (index("echo other") != null)' "$S"
 assert "one gate entry after two runs" jq -e '[.hooks.PreToolUse[].hooks[].command | select(test("review-gate"))] | length == 1' "$S"
 assert "allow list deduped" jq -e '.permissions.allow | length == 3' "$S"
+assert "copies deps check" test -x "$TGT/.claude/hooks/review-gate-deps.sh"
+assert "copies staff-eng skill" test -f "$TGT/.claude/skills/staff-eng-pre-flight/SKILL.md"
+assert "copies anti-pattern template" test -f "$TGT/.claude/skills/staff-eng-pre-flight/antipatterns.md"
+assert "copies code-review skill with license" test -f "$TGT/.claude/skills/two-axis-code-review/LICENSE"
+assert "code-review skill renamed off built-in" grep -q '^name: two-axis-code-review$' "$TGT/.claude/skills/two-axis-code-review/SKILL.md"
+assert "copies rule" test -f "$TGT/.claude/rules/review-gate.md"
+assert "one SessionStart deps entry after two runs" jq -e '[.hooks.SessionStart[].hooks[].command | select(test("review-gate-deps"))] | length == 1' "$S"
 assert "enables mattpocock-skills" jq -e '.enabledPlugins["mattpocock-skills@claude-plugins-official"] == true' "$S"
 NEW=$(new_repo fresh)
 "$BASH" "$INSTALL" "$NEW" >/dev/null
@@ -241,6 +249,15 @@ assert "runs through a relative symlink" sh -c '(cd / && "$1" "$2")' _ "$LINKDIR
 out=$(jq -n --arg d "$NEW" '{tool_name:"Bash",tool_input:{command:"gh pr create"},cwd:$d}' \
   | (cd "$NEW" && CLAUDE_PROJECT_DIR="$NEW" bash -c "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$NEW/.claude/settings.json")"))
 assert "installed hook command denies" test "$(outcome "$out")" = DENY
+out=$(cd "$NEW" && CLAUDE_PROJECT_DIR="$NEW" bash -c "$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$NEW/.claude/settings.json")")
+assert "deps check silent when complete" test -z "$out"
+rm -rf "$NEW/.claude/skills/two-axis-code-review"
+out=$(cd "$NEW" && CLAUDE_PROJECT_DIR="$NEW" "$BASH" "$DEPS")
+assert "deps check names a missing skill" sh -c 'printf "%s" "$1" | jq -e ".hookSpecificOutput.additionalContext | test(\"two-axis-code-review\")"' _ "$out"
+FAKEBIN="$TMP/nojq"; mkdir -p "$FAKEBIN"
+for t in git perl bash dirname; do ln -sf "$(command -v $t)" "$FAKEBIN/$t"; done
+out=$(cd "$NEW" && CLAUDE_PROJECT_DIR="$NEW" PATH="$FAKEBIN" "$BASH" "$DEPS")
+assert "deps check names missing jq in plain text" sh -c 'printf "%s" "$1" | grep -q "Missing tools: jq"' _ "$out"
 "$BASH" "$INSTALL" --dry-run "$(new_repo dry)" >/dev/null
 assert "dry run writes nothing" test ! -e "$TMP/dry/.claude"
 
