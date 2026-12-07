@@ -64,7 +64,7 @@ for repo in "${repos[@]}"; do
   if $DRY_RUN; then
     echo "== $top (dry run)"
     echo "would copy review-gate.sh, record-review.sh, review-gate-deps.sh → .claude/hooks/"
-    echo "would copy skills/{$SKILLS// /,} → .claude/skills/, rules/review-gate.md → .claude/rules/"
+    echo "would copy skills (${SKILLS// /, }) → .claude/skills/, rules/review-gate.md → .claude/rules/"
     diff <(printf '%s\n' "$existing" | jq -S .) <(printf '%s\n' "$merged" | jq -S .) || true
     continue
   fi
