@@ -38,8 +38,11 @@ upgrades the repo. Commit the result in that repo. Edit the scripts here, never 
 ## Test
 
 ```bash
-bash claude-harness/review-gate/review-gate.test.sh
+/bin/bash claude-harness/review-gate/review-gate.test.sh   # on a Mac: tests under bash 3.2
 ```
+
+The tests run the scripts with whichever bash runs the test file, so use `/bin/bash` on a Mac to cover the
+bash 3.2 that `bash` usually resolves to when the hook runs.
 
 ## Behavior notes
 

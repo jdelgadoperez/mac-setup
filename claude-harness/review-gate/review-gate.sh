@@ -111,28 +111,30 @@ classify_segment() {
 #    replaced by a placeholder so the command around it stays whole;
 #  - then it splits on ; & && | || and newlines outside quotes, keeping
 #    redirections such as 2>&1 and &> intact, and drops subshell parens.
-SPLIT_PL=$(cat <<'PERL'
-local $/; my $s = <STDIN>; my @subs;
+# Plain single-quoted string (no ' inside): bash 3.2 mis-parses a heredoc
+# inside $( ) when its body has quotes or backticks, and a parse error would
+# block every Bash call instead of failing open.
+SPLIT_PL='
+local $/; my $s = <STDIN>; my @subs; my $sq = chr(39);
 while ($s =~ s/\$\(([^()]*)\)/SUBST/) { push @subs, $1 }
 while ($s =~ s/`([^`]*)`/SUBST/) { push @subs, $1 }
 for my $part ($s, @subs) {
-  my @c = split //, $part; my ($cur, $q) = ('', '');
+  my @c = split //, $part; my ($cur, $q) = ("", "");
   for (my $i = 0; $i < @c; $i++) {
     my $ch = $c[$i];
     if ($q) {
-      $q = '' if $ch eq $q && !($q eq '"' && $i > 0 && $c[$i-1] eq '\\');
+      $q = "" if $ch eq $q && !($q eq "\"" && $i > 0 && $c[$i-1] eq "\\");
       $cur .= $ch; next;
     }
-    if ($ch eq "'" || $ch eq '"') { $q = $ch; $cur .= $ch; next }
-    if ($ch eq '&' && (($i > 0 && $c[$i-1] =~ /[<>]/) || ($i + 1 < @c && $c[$i+1] eq '>'))) { $cur .= $ch; next }
-    if ($ch =~ /[;&|\n]/) { print "$cur\n"; $cur = ''; next }
-    if ($ch eq '(' || $ch eq ')') { $cur .= ' '; next }
+    if ($ch eq $sq || $ch eq "\"") { $q = $ch; $cur .= $ch; next }
+    if ($ch eq "&" && (($i > 0 && $c[$i-1] =~ /[<>]/) || ($i + 1 < @c && $c[$i+1] eq ">"))) { $cur .= $ch; next }
+    if ($ch =~ /[;&|\n]/) { print "$cur\n"; $cur = ""; next }
+    if ($ch eq "(" || $ch eq ")") { $cur .= " "; next }
     $cur .= $ch;
   }
   print "$cur\n";
 }
-PERL
-)
+'
 
 # classify_bash: classify each simple command and take the strongest verdict,
 # so flags like --undo or -X DELETE only exempt their own command and a
