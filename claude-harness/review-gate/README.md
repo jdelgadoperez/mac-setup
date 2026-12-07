@@ -7,7 +7,7 @@ reviews have been recorded for the commit going out:
 |--------|--------------------|
 | `staff-eng-pre-flight` | the repo's `staff-eng-pre-flight` skill (or `anthropic-skills:staff-eng-pre-flight`) |
 | `code-review` | the repo's `two-axis-code-review` skill (or `/mattpocock-skills:code-review`) against the merge-base |
-| `security-review` | `/security-review` (built in) |
+| `security-review` | the repo's `pr-security-review` skill (or the built-in `/security-review`) against the merge-base |
 
 `/review-gate` (the `review-gate` skill) runs all three: code review first in the main session, since it starts
 its own subagents and is the review most likely to change the code, then staff-eng pre-flight and security review
@@ -33,7 +33,11 @@ Project threads load a repo's `.claude/skills/` and `.claude/rules/` but not its
 - **Skills:** vendored into `.claude/skills/`. `two-axis-code-review` is Matt Pocock's MIT-licensed `code-review`
   skill, renamed so it doesn't clash with the built-in `/code-review`, with its `LICENSE` alongside.
   `staff-eng-pre-flight` is the dotfiles copy, recording through `record-review.sh` and falling back to a bundled
-  `antipatterns.md` template when `~/.claude/staff-eng-antipatterns.md` doesn't exist.
+  `antipatterns.md` template when `~/.claude/staff-eng-antipatterns.md` doesn't exist. `pr-security-review` is
+  Anthropic's MIT-licensed `/security-review` command
+  ([anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review)), changed to
+  diff against a given merge-base instead of `origin/HEAD`, to work without sub-tasks inside a subagent, and to
+  record its result.
 - **Tools:** `bash`, `git`, `jq` and `perl`. All four are in the Claude Code cloud image and on macOS. Without
   `jq` the gate fails open, so `review-gate-deps.sh` (SessionStart) tells Claude what's missing.
 
@@ -46,6 +50,7 @@ Project threads load a repo's `.claude/skills/` and `.claude/rules/` but not its
 | `review-gate-deps.sh` | `.claude/hooks/review-gate-deps.sh` | SessionStart hook: reports missing tools or skills |
 | `skills/review-gate/` | `.claude/skills/review-gate/` | `/review-gate`: runs and records all three reviews |
 | `skills/staff-eng-pre-flight/` | `.claude/skills/staff-eng-pre-flight/` | Staff-eng lens + bundled anti-pattern template |
+| `skills/pr-security-review/` | `.claude/skills/pr-security-review/` | Security review (MIT, vendored from Anthropic) |
 | `skills/two-axis-code-review/` | `.claude/skills/two-axis-code-review/` | Standards + spec review (MIT, vendored) |
 | `rules/review-gate.md` | `.claude/rules/review-gate.md` | The rule, for sessions that don't run hooks |
 | `settings.fragment.json` | merged into `.claude/settings.json` | Hook entries, recorder permission, `mattpocock-skills` plugin |

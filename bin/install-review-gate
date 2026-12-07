@@ -7,7 +7,8 @@
 #   .claude/hooks/review-gate.sh       the PreToolUse gate
 #   .claude/hooks/record-review.sh     records a finished review for HEAD
 #   .claude/hooks/review-gate-deps.sh  SessionStart check for jq/perl/git + skills
-#   .claude/skills/review-gate, staff-eng-pre-flight, two-axis-code-review   /review-gate + the reviews
+#   .claude/skills/review-gate, staff-eng-pre-flight, two-axis-code-review,
+#                  pr-security-review    /review-gate + the three reviews
 #   .claude/rules/review-gate.md       the rule, for sessions that skip hooks
 #   .claude/settings.json              hooks + permissions + plugin merged in
 #
@@ -24,14 +25,14 @@ while [ -L "$SELF" ]; do
 done
 ROOT="$(CDPATH= cd "$(dirname "$SELF")/.." && pwd)"
 SRC="$ROOT/claude-harness/review-gate"
-SKILLS="review-gate staff-eng-pre-flight two-axis-code-review"
+SKILLS="review-gate staff-eng-pre-flight two-axis-code-review pr-security-review"
 
 DRY_RUN=false
 repos=()
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=true ;;
-    -h|--help) sed -n '2,16p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) repos+=("$arg") ;;
   esac
 done
