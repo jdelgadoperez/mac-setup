@@ -142,6 +142,14 @@ bash_case SILENT "git commit -F - <<\\EOF
 docs: then gh pr create
 EOF" "heredoc with backslash-quoted delimiter"
 bash_case SILENT "sigh pr create" "no left boundary match"
+bash_case DENY "gh pr ready 1 --undo && gh pr ready 2" "--undo only exempts its own command"
+bash_case DENY "gh pr ready 2 && echo --undo" "--undo elsewhere doesn't exempt"
+bash_case DENY "gh api --method DELETE repos/o/r/git/refs/heads/x; gh api repos/o/r/pulls -f head=feat -f base=main -f title=t" "DELETE only exempts its own call"
+bash_case DENY "(gh pr create --fill)" "subshell parens"
+bash_case NUDGE "git push origin feat && git push origin -d old" "push + delete chained: still nudged"
+bash_case SILENT "legit push" "push needs git as a word"
+QHD=$(printf "git commit -F - <<'EOF'\ndocs: mention gh pr create \\\\\nEOF")
+bash_case SILENT "$QHD" "backslash-newline inside a quoted heredoc"
 bash_case SILENT "ls -la"
 mcp_case SILENT mcp__github__update_pull_request '{"title":"new"}' "GitHub MCP title edit"
 mcp_case SILENT mcp__github__get_pull_request '{}' "GitHub MCP read"

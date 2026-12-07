@@ -47,14 +47,12 @@ has() { printf '%s' "$1" | grep -qE -- "$2"; }
 GH_PREFIX_RE='(^|[^[:alnum:]_.-])gh[[:space:]]+([^|;&()]*[[:space:]])?'
 
 # ── Classification ────────────────────────────────────────────────────────────
-# Echoes hard-block | soft-nudge | silent. $1 = command with prose blanked out
-# (see strip below), $2 = raw command, for GraphQL bodies that live in quotes.
-classify_bash() {
+# classify_segment: one simple command (no ; && || | or subshell parens).
+# Echoes hard-block | soft-nudge | silent. $1 = segment with prose blanked out
+# (see strip below), $2 = raw full command, for GraphQL bodies in quotes.
+classify_segment() {
   local cmd="$1" raw="$2"
 
-  # Hard-block patterns are checked first and anywhere in the command, so a
-  # read-only command chained in front (gh pr view 1 || gh pr create) can't
-  # shadow them.
   if has "$cmd" "${GH_PREFIX_RE}pr[[:space:]]+(create|new)([[:space:]]|\$)"; then
     echo hard-block; return
   fi
@@ -100,12 +98,28 @@ classify_bash() {
 
   # Plain pushes get a reminder; remote branch deletes belong to another hook.
   # git global options (-C dir, -c k=v) may sit between git and push.
-  local push_re='git([[:space:]]+-[cC][[:space:]]+[^[:space:]]+|[[:space:]]+--[a-z-]+(=[^[:space:]]+)?)*[[:space:]]+push'
+  local push_re='(^|[^[:alnum:]_.-])git([[:space:]]+-[cC][[:space:]]+[^[:space:]]+|[[:space:]]+--[a-z-]+(=[^[:space:]]+)?)*[[:space:]]+push'
   if has "$cmd" "${push_re}([[:space:]]|\$)" \
     && ! has "$cmd" "${push_re}[^;&|]*[[:space:]]((--delete|-d)[[:space:]]|:[^[:space:]])"; then
     echo soft-nudge; return
   fi
   echo silent
+}
+
+# classify_bash: split the prose-free command into simple commands and take the
+# strongest verdict, so flags like --undo or -X DELETE only exempt their own
+# command and a read-only command chained in front can't shadow a PR command.
+classify_bash() {
+  local bare="$1" raw="$2" seg verdict best=silent
+  while IFS= read -r seg; do
+    [ -n "$seg" ] || continue
+    verdict=$(classify_segment "$seg" "$raw")
+    case "$verdict" in
+      hard-block) echo hard-block; return ;;
+      soft-nudge) best=soft-nudge ;;
+    esac
+  done < <(printf '%s\n' "$bare" | perl -pe 's/\|\||&&|[;|&()`\n]/\n/g' 2>/dev/null || printf '%s\n' "$bare")
+  echo "$best"
 }
 
 classify_mcp() {
@@ -139,8 +153,8 @@ case "$TOOL" in
     # quoting them can't sneak a PR past the gate.
     CMD_BARE="$CMD"
     if command -v perl >/dev/null 2>&1; then
-      strip='s/\\\n/ /g;
-             s/(<<-?[ \t]*(\\?["'"'"']?)(\w+)["'"'"']?)[^\n]*\n(?:.*?\n)??[ \t]*\3[ \t]*(?=\n|\z)/$1/gs;
+      strip='s/(<<-?[ \t]*(\\?["'"'"']?)(\w+)["'"'"']?)[^\n]*\n(?:.*?\n)??[ \t]*\3[ \t]*(?=\n|\z)/$1/gs;
+             s/\\\n/ /g;
              s/('"'"'[^'"'"']*'"'"'|"(?:[^"\\]|\\.)*")/ do { my $q = $1; ($q =~ m{\s} and $q !~ m{\$\(|`}) ? q("") : $q } /gse'
       CMD_BARE=$(printf '%s' "$CMD" | perl -0pe "$strip" 2>/dev/null) || CMD_BARE="$CMD"
     fi
