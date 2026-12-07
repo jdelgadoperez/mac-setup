@@ -16,8 +16,9 @@ REVIEWS="staff-eng-pre-flight code-review security-review"
 review="${1:-}"
 note="${2:-clean}"
 
+[ -n "$review" ] || { echo "usage: $0 <review> [verdict]  (reviews: $REVIEWS)" >&2; exit 2; }
 case " $REVIEWS " in
-  *" $review "*) [ -n "$review" ] || { echo "usage: $0 <review> [verdict]  (reviews: $REVIEWS)" >&2; exit 2; } ;;
+  *" $review "*) ;;
   *) echo "unknown review '$review' (expected one of: $REVIEWS)" >&2; exit 2 ;;
 esac
 

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# review-gate.sh — PreToolUse hook: no PR goes out until three reviews ran on HEAD.
+# review-gate.sh — PreToolUse hook: no PR goes out until three reviews ran on its commit.
 #
 # Committed per repo at .claude/hooks/review-gate.sh (installed from mac-setup's
 # claude-harness/review-gate/ by bin/install-review-gate) so local AND cloud
 # Claude Code sessions both load it. Source of truth lives in mac-setup; edit
 # there and re-run the installer, never edit a repo's copy by hand.
 #
-# Required reviews, each recorded per HEAD SHA by .claude/hooks/record-review.sh:
+# Required reviews, each recorded per commit SHA by .claude/hooks/record-review.sh
+# (the commit is the PR's named head branch tip when given, else HEAD):
 #   staff-eng-pre-flight   the staff-eng-pre-flight skill (Definition of Done)
 #   code-review            /mattpocock-skills:code-review
 #   security-review        /security-review
@@ -43,7 +44,7 @@ HOOK_CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // ""' 2>/dev/null) || HOOK_CWD=""
 has() { printf '%s' "$1" | grep -qE -- "$2"; }
 
 # `gh` plus any global flags before the subcommand (gh -R o/r pr create ...).
-GH='gh[[:space:]]+([^|;&()]*[[:space:]])?'
+GH_PREFIX_RE='(^|[^[:alnum:]_.-])gh[[:space:]]+([^|;&()]*[[:space:]])?'
 
 # ── Classification ────────────────────────────────────────────────────────────
 # Echoes hard-block | soft-nudge | silent. $1 = command with prose blanked out
@@ -54,16 +55,20 @@ classify_bash() {
   # Hard-block patterns are checked first and anywhere in the command, so a
   # read-only command chained in front (gh pr view 1 || gh pr create) can't
   # shadow them.
-  if has "$cmd" "${GH}pr[[:space:]]+(create|new|ready)([[:space:]]|\$)"; then
+  if has "$cmd" "${GH_PREFIX_RE}pr[[:space:]]+(create|new)([[:space:]]|\$)"; then
     echo hard-block; return
   fi
-  if has "$cmd" "${GH}pr[[:space:]]+edit([[:space:]]|\$)" \
+  # gh pr ready --undo converts back to draft: nothing goes out.
+  if has "$cmd" "${GH_PREFIX_RE}pr[[:space:]]+ready([[:space:]]|\$)" && ! has "$cmd" '[[:space:]]--undo([[:space:]]|$)'; then
+    echo hard-block; return
+  fi
+  if has "$cmd" "${GH_PREFIX_RE}pr[[:space:]]+edit([[:space:]]|\$)" \
     && has "$cmd" '(--add-reviewer|--reviewer)([[:space:]]|=|$)'; then
     echo hard-block; return
   fi
 
   # REST/GraphQL calls: gh api, or curl/wget/httpie against api.github.com.
-  if has "$cmd" "${GH}api([[:space:]]|\$)" \
+  if has "$cmd" "${GH_PREFIX_RE}api([[:space:]]|\$)" \
     || { has "$cmd" '(^|[^[:alnum:]_])(curl|wget|http|https|xh)[[:space:]]' && has "$raw" 'api\.github\.com'; }; then
     # GraphQL mutations sit inside a quoted query, so match the raw command.
     if has "$raw" 'graphql' \
@@ -71,7 +76,8 @@ classify_bash() {
       echo hard-block; return
     fi
     local is_get=0 writes=0
-    if has "$cmd" '(-X|--method|--request)[[:space:]=]*(GET|get)([[:space:]]|$)'; then is_get=1; fi
+    # GET reads; DELETE only removes (e.g. a requested reviewer). Neither ships anything.
+    if has "$cmd" '(-X|--method|--request)[[:space:]=]*(GET|get|DELETE|delete)([[:space:]]|$)'; then is_get=1; fi
     if has "$cmd" '(-X|--method|--request)[[:space:]=]*(POST|PUT|PATCH|post|put|patch)([[:space:]]|$)' \
       || has "$cmd" '[[:space:]](-f|-F|-d|--field|--raw-field|--input|--data[^[:space:]]*|--json)([[:space:]=]|$)'; then
       writes=1
@@ -93,8 +99,10 @@ classify_bash() {
   fi
 
   # Plain pushes get a reminder; remote branch deletes belong to another hook.
-  if has "$cmd" 'git[[:space:]]+push([[:space:]]|$)' \
-    && ! has "$cmd" 'git[[:space:]]+push[[:space:]]+[^[:space:]]+[[:space:]]+((--delete|-d)[[:space:]]+|:[^[:space:]])'; then
+  # git global options (-C dir, -c k=v) may sit between git and push.
+  local push_re='git([[:space:]]+-[cC][[:space:]]+[^[:space:]]+|[[:space:]]+--[a-z-]+(=[^[:space:]]+)?)*[[:space:]]+push'
+  if has "$cmd" "${push_re}([[:space:]]|\$)" \
+    && ! has "$cmd" "${push_re}[^;&|]*[[:space:]]((--delete|-d)[[:space:]]|:[^[:space:]])"; then
     echo soft-nudge; return
   fi
   echo silent
@@ -131,14 +139,15 @@ case "$TOOL" in
     # quoting them can't sneak a PR past the gate.
     CMD_BARE="$CMD"
     if command -v perl >/dev/null 2>&1; then
-      strip='s/(<<-?[ \t]*(["'"'"']?)(\w+)\2)[^\n]*\n(?:.*?\n)??[ \t]*\3[ \t]*(?=\n|\z)/$1/gs;
+      strip='s/\\\n/ /g;
+             s/(<<-?[ \t]*(\\?["'"'"']?)(\w+)["'"'"']?)[^\n]*\n(?:.*?\n)??[ \t]*\3[ \t]*(?=\n|\z)/$1/gs;
              s/('"'"'[^'"'"']*'"'"'|"(?:[^"\\]|\\.)*")/ do { my $q = $1; ($q =~ m{\s} and $q !~ m{\$\(|`}) ? q("") : $q } /gse'
       CMD_BARE=$(printf '%s' "$CMD" | perl -0pe "$strip" 2>/dev/null) || CMD_BARE="$CMD"
     fi
     # Text handed to a shell (bash -c "...", eval, sh <<EOF, | sh) is a command.
     if has "$CMD" '(^|[^[:alnum:]_])((ba|z)?sh[[:space:]]+-[[:alpha:]]*c|eval|(ba|z)?sh[[:space:]]*<<)' \
       || has "$CMD" '\|[[:space:]]*(ba|z)?sh([[:space:]]|$)'; then
-      CMD_BARE="$CMD"
+      CMD_BARE=$(printf '%s' "$CMD" | perl -0pe 's/\\\n/ /g' 2>/dev/null) || CMD_BARE="$CMD"
     fi
     CLASS=$(classify_bash "$CMD_BARE" "$CMD")
     ;;
@@ -176,14 +185,23 @@ COMMON=$(git -C "$target_dir" rev-parse --path-format=absolute --git-common-dir 
 # This also covers opening a PR for a worktree's branch from the primary clone.
 HEAD_BRANCH=$(printf '%s' "$INPUT" | jq -r '.tool_input.head // ""' 2>/dev/null) || HEAD_BRANCH=""
 if [ -z "$HEAD_BRANCH" ] && [ -n "$CMD" ]; then
-  HEAD_BRANCH=$(printf '%s' "$CMD" | sed -nE 's/.*(--head[=[:space:]]+|[[:space:]]-H[[:space:]]+|[[:space:]]head=)["'"'"']?([^[:space:]"'"'"';&|]+).*/\2/p' | head -n1)
+  # Parse from the prose-free command, and only flags that mean "PR head":
+  # gh pr create --head/-H <br>, or a head=<br> field on a gh api call.
+  if has "$CMD_BARE" "${GH_PREFIX_RE}pr[[:space:]]+(create|new)([[:space:]]|\$)"; then
+    HEAD_BRANCH=$(printf '%s' "$CMD_BARE" | sed -nE 's/.*(--head[=[:space:]]+|[[:space:]]-H[[:space:]]+)["'"'"']?([^[:space:]"'"'"';&|]+).*/\2/p' | head -n1)
+  elif has "$CMD_BARE" "${GH_PREFIX_RE}api([[:space:]]|\$)"; then
+    HEAD_BRANCH=$(printf '%s' "$CMD_BARE" | sed -nE 's/.*[[:space:]]["'"'"']?head=([^[:space:]"'"'"';&|]+).*/\1/p' | head -n1)
+  fi
 fi
 HEAD_BRANCH="${HEAD_BRANCH##*:}"   # owner:branch → branch
 SHA=""
 if [ -n "$HEAD_BRANCH" ]; then
-  SHA=$(git -C "$target_dir" rev-parse --verify -q "refs/heads/$HEAD_BRANCH^{commit}" 2>/dev/null) \
-    || SHA=$(git -C "$target_dir" rev-parse --verify -q "refs/remotes/origin/$HEAD_BRANCH^{commit}" 2>/dev/null) \
+  # The PR is opened from the pushed branch, so its remote tip is what ships;
+  # fall back to the local branch when it hasn't been fetched/pushed yet.
+  SHA=$(git -C "$target_dir" rev-parse --verify -q "refs/remotes/origin/$HEAD_BRANCH^{commit}" 2>/dev/null) \
+    || SHA=$(git -C "$target_dir" rev-parse --verify -q "refs/heads/$HEAD_BRANCH^{commit}" 2>/dev/null) \
     || SHA=""
+  [ -n "$SHA" ] || HEAD_BRANCH=""   # unresolved: label and check HEAD instead
 fi
 [ -n "$SHA" ] || SHA=$(git -C "$target_dir" rev-parse HEAD 2>/dev/null) || SHA=""
 [ -n "$SHA" ] || exit 0

@@ -1,7 +1,7 @@
 # Review gate
 
 A per-repo Claude Code harness. Claude can't open a PR, mark one ready, or request reviewers until these three
-reviews have been recorded for the current HEAD:
+reviews have been recorded for the commit going out:
 
 | Review | How Claude runs it |
 |--------|--------------------|
@@ -52,8 +52,12 @@ bash claude-harness/review-gate/review-gate.test.sh
   writes to `pulls`, `requested_reviewers` and `ready_for_review`, un-draft PATCHes, the GraphQL
   `createPullRequest`/`requestReviews`/`markPullRequestReadyForReview` mutations, and GitHub MCP tools from any
   server whose name contains "github".
-- **Which commit.** When the command names the PR's branch (`--head`/`-H`, `-f head=`, the MCP `head` field) and
-  that branch exists locally or on `origin`, its tip is what must be reviewed. Otherwise HEAD is.
+- **Which commit.** When a `gh pr create` names the PR's branch (`--head`/`-H`), or a `gh api` call sends
+  `head=`, or the MCP call has a `head` field, the gate checks that branch's tip. It uses `origin/<branch>` when
+  it exists, else the local branch. Otherwise it checks HEAD. `record-review.sh` records HEAD, so check that
+  branch out before reviewing it.
+- **Not gated.** `gh pr ready --undo` and `DELETE` calls, such as removing a requested reviewer, don't ship
+  anything, so they pass.
 - **Honor system.** `record-review.sh` is pre-allowed so it doesn't prompt. The gate makes sure Claude is told to
   run the reviews, but it can't prove they ran.
 - **Shell.** The scripts are bash 3.2 compatible (macOS `/bin/bash`) and need `git` 2.31+ and `jq`.

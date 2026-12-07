@@ -238,7 +238,7 @@ Standalone executables (e.g. `run-agent`) live in `bin/`, which is on `PATH`.
 ### Review Gate Harness (per repo)
 `claude-harness/review-gate/` is the source copy of a Claude Code hook. The hook blocks opening a PR, marking it
 ready, or requesting reviewers until staff-eng pre-flight, `/mattpocock-skills:code-review` and `/security-review`
-are recorded for HEAD. `bin/install-review-gate <repo>` copies it into a repo's committed `.claude/` and merges
+are recorded for the commit going out (the PR's head branch tip, else HEAD). `bin/install-review-gate <repo>` copies it into a repo's committed `.claude/` and merges
 `settings.json`, so cloud sessions get it too. Edit the source here and re-run the installer, never a repo's copy.
 This repo's own `.claude/` is installed the same way. Ask Jess before installing it in any other repo. See
 `claude-harness/review-gate/README.md`.

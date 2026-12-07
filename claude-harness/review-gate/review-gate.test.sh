@@ -129,6 +129,19 @@ chore: then gh pr new
 MSG" "commit -F heredoc"
 bash_case SILENT "gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { pullRequests(first: 1) { nodes { url } } } }'" "GraphQL read query"
 bash_case SILENT "curl -s https://api.github.com/repos/o/r/pulls" "curl GET pulls"
+bash_case DENY "gh \\
+  pr create --fill" "line continuation after gh"
+bash_case DENY "gh pr create\\
+ --fill" "line continuation with no space"
+bash_case NUDGE "git -C . push -u origin br" "git -C dir push"
+bash_case NUDGE "git -c push.default=current push" "git -c k=v push"
+bash_case SILENT "git push -d origin br" "git push -d (short delete)"
+bash_case SILENT "gh pr ready 12 --undo" "gh pr ready --undo (back to draft)"
+bash_case SILENT "gh api -X DELETE repos/o/r/pulls/12/requested_reviewers -f 'reviewers[]=bob'" "removing a reviewer"
+bash_case SILENT "git commit -F - <<\\EOF
+docs: then gh pr create
+EOF" "heredoc with backslash-quoted delimiter"
+bash_case SILENT "sigh pr create" "no left boundary match"
 bash_case SILENT "ls -la"
 mcp_case SILENT mcp__github__update_pull_request '{"title":"new"}' "GitHub MCP title edit"
 mcp_case SILENT mcp__github__get_pull_request '{}' "GitHub MCP read"
@@ -175,6 +188,14 @@ echo q >> "$REPO/f"; git -C "$REPO" commit -qam primary2
 for r in staff-eng-pre-flight code-review security-review; do ( cd "$REPO" && bash "$RECORD" "$r" >/dev/null ); done
 bash_case DENY "gh pr create --head feature" "reviewed HEAD can't open a PR for an unreviewed branch"
 bash_case DENY "gh api repos/o/r/pulls -f head=feature -f base=main -f title=x" "gh api head= field checked too"
+out=$(jq -n --arg d "$REPO" '{tool_name:"Bash",tool_input:{command:"gh pr create --head nosuchbranch"},cwd:$d}' | (cd "$REPO" && bash "$GATE"))
+assert "unresolved --head falls back to HEAD, no branch label" sh -c '! printf "%s" "$1" | grep -q nosuchbranch' _ "$out"
+bash_case SILENT "curl -H 'Accept: application/json' -X GET https://api.github.com/repos/o/r/pulls/1" "curl -H header is not a head branch"
+# Remote tip wins over the local branch of the same name.
+git -C "$REPO" update-ref refs/remotes/origin/feature "$(git -C "$REPO" rev-parse HEAD~1)"
+bash_case DENY "gh pr create --head feature" "remote tip of --head branch is what must be reviewed"
+git -C "$REPO" update-ref refs/remotes/origin/feature "$(git -C "$REPO" rev-parse HEAD)"
+bash_case SILENT "gh pr create --head feature" "reviewed remote tip clears"
 
 echo "--- record-review.sh ---"
 assert "rejects unknown review" sh -c '! (cd "$1" && bash "$2" lint)' _ "$REPO" "$RECORD"
