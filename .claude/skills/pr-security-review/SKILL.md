@@ -185,10 +185,10 @@ the filtering step separate from the finding step.
 2. Then for each vulnerability identified by the above sub-task, create a new sub-task to filter out false-positives. Launch these sub-tasks as parallel sub-tasks. In the prompt for these sub-tasks, include everything in the "FALSE POSITIVE FILTERING" instructions.
 3. Filter out any vulnerabilities where the sub-task reported a confidence less than 8.
 
-Your final reply must contain the markdown report and nothing else. If nothing survives the filter, the report
-is "No high-confidence findings".
+Your report must be the markdown findings and nothing else. If nothing survives the filter, the report is "No
+high-confidence findings". As a subagent, that report is your whole final reply.
 
-RECORDING (only when you are the main session, not a subagent): once the report has no findings, or the user has
+RECORDING (main session only; a subagent never records): after the report, once the report has no findings, or the user has
 accepted or the commit has fixed them, record it from the repo root:
 
 ```bash

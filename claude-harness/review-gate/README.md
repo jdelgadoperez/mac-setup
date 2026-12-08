@@ -39,7 +39,8 @@ Project threads load a repo's `.claude/skills/` and `.claude/rules/` but not its
   diff against a given merge-base instead of `origin/HEAD`, to work without sub-tasks inside a subagent, and to
   record its result.
 - **Tools:** `bash`, `git`, `jq` and `perl`. All four are in the Claude Code cloud image and on macOS. Without
-  `jq` the gate fails open, so `review-gate-deps.sh` (SessionStart) tells Claude what's missing.
+  `jq` the gate fails open, so `review-gate-deps.sh` (SessionStart) tells Claude what's missing. Like the gate,
+  it only runs where repo hooks run; project threads skip both and rely on the rule file.
 
 ## Files
 
@@ -68,7 +69,8 @@ install-review-gate ~/projects/<repo>             # copy scripts, skills and rul
 ```
 
 The installer merges into existing settings and replaces any older review-gate entry, so running it again
-upgrades the repo. Commit the result in that repo. Edit the scripts and skills here, never a repo's copy. Re-sync `skills/staff-eng-pre-flight/` by hand when
+upgrades the repo. Commit the result in that repo. Edit the scripts and skills here, never a repo's copy. The installer replaces any skill in the target repo with the same
+name as one here. Re-sync `skills/staff-eng-pre-flight/` by hand when
 the dotfiles skill changes.
 
 ## Test

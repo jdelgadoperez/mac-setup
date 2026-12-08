@@ -39,3 +39,14 @@ its `settings.json` hooks. Jess chose "vendor skills plus a rules file":
   `two-axis-code-review` (Matt Pocock's MIT `code-review`, renamed off the built-in) go into `.claude/skills/`.
 - `.claude/rules/review-gate.md` states the rule, so threads that skip hooks still follow it.
 - `review-gate-deps.sh` (SessionStart) reports missing jq/perl/git or skills, since the gate fails open without jq.
+
+## Update: /review-gate wrapper and bundled security review (Dec 7–8)
+
+- `/review-gate` (skill `review-gate`): code review first in the main session (it starts its own subagents and
+  is most likely to change code), then staff-eng pre-flight and security review in parallel subagents. Only the
+  main session records; subagents never do.
+- `pr-security-review`: Anthropic's MIT `/security-review` command, vendored with its license, diffing against
+  a given merge-base instead of `origin/HEAD` (missing in fresh clones) and working without sub-tasks.
+- The wrapper was run on itself (Dec 8). Fixes from that review: one skill list (installer reads `skills/`,
+  a test keeps the deps check in step), no doc-only exemption in the rule file, a default-branch lookup that
+  doesn't guess `origin/main`, and "main session only" recording guards in every review skill.

@@ -233,6 +233,9 @@ assert "copies deps check" test -x "$TGT/.claude/hooks/review-gate-deps.sh"
 assert "copies /review-gate wrapper skill" grep -q "^name: review-gate$" "$TGT/.claude/skills/review-gate/SKILL.md"
 assert "copies security-review skill with license" test -f "$TGT/.claude/skills/pr-security-review/LICENSE"
 assert "security skill named off built-in" grep -q "^name: pr-security-review$" "$TGT/.claude/skills/pr-security-review/SKILL.md"
+want=$(cd "$HERE/skills" && ls -d */ | tr -d / | sort | tr "\n" " ")
+have=$(sed -n "s/^for s in \(.*\); do$/\1/p" "$DEPS" | tr " " "\n" | sort | tr "\n" " ")
+assert "deps check lists every bundled skill" test "$want" = "$have"
 assert "copies staff-eng skill" test -f "$TGT/.claude/skills/staff-eng-pre-flight/SKILL.md"
 assert "copies anti-pattern template" test -f "$TGT/.claude/skills/staff-eng-pre-flight/antipatterns.md"
 assert "copies code-review skill with license" test -f "$TGT/.claude/skills/two-axis-code-review/LICENSE"

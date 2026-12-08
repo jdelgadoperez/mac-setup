@@ -25,7 +25,8 @@ while [ -L "$SELF" ]; do
 done
 ROOT="$(CDPATH= cd "$(dirname "$SELF")/.." && pwd)"
 SRC="$ROOT/claude-harness/review-gate"
-SKILLS="review-gate staff-eng-pre-flight two-axis-code-review pr-security-review"
+SKILLS=$(cd "$SRC/skills" && ls -d */ | tr -d / | tr "\n" " ")
+SKILLS="${SKILLS% }"
 
 DRY_RUN=false
 repos=()
@@ -65,7 +66,7 @@ for repo in "${repos[@]}"; do
   if $DRY_RUN; then
     echo "== $top (dry run)"
     echo "would copy review-gate.sh, record-review.sh, review-gate-deps.sh → .claude/hooks/"
-    echo "would copy skills (${SKILLS// /, }) → .claude/skills/, rules/review-gate.md → .claude/rules/"
+    echo "would copy skills (${SKILLS// /, }), replacing same-named ones, → .claude/skills/, rules/review-gate.md → .claude/rules/"
     diff <(printf '%s\n' "$existing" | jq -S .) <(printf '%s\n' "$merged" | jq -S .) || true
     continue
   fi
