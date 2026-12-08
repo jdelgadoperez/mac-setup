@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# install-review-gate [--dry-run] <repo-dir>...
+#
+# Installs the review-gate harness from mac-setup's claude-harness/review-gate/
+# into each repo's committed .claude/ folder, so local and cloud Claude Code
+# sessions in that repo both get it:
+#   .claude/hooks/review-gate.sh       the PreToolUse gate
+#   .claude/hooks/record-review.sh     records a finished review for HEAD
+#   .claude/hooks/review-gate-deps.sh  SessionStart check for jq/perl/git + skills
+#   .claude/skills/review-gate, staff-eng-pre-flight, two-axis-code-review,
+#                  pr-security-review    /review-gate + the three reviews
+#   .claude/rules/review-gate.md       the rule, for sessions that skip hooks
+#   .claude/settings.json              hooks + permissions + plugin merged in
+#
+# Merging, not overwriting: existing settings keys and hooks are kept; any
+# earlier review-gate hook entry is replaced, so re-running upgrades a repo.
+# Nothing is committed; review the diff in the repo and commit it there.
+
+set -euo pipefail
+
+SELF="${BASH_SOURCE[0]}"
+while [ -L "$SELF" ]; do
+  link="$(readlink "$SELF")"
+  case "$link" in /*) SELF="$link" ;; *) SELF="$(dirname "$SELF")/$link" ;; esac
+done
+ROOT="$(CDPATH= cd "$(dirname "$SELF")/.." && pwd)"
+SRC="$ROOT/claude-harness/review-gate"
+SKILLS=$(cd "$SRC/skills" && ls -d */ | tr -d / | tr "\n" " ")
+SKILLS="${SKILLS% }"
+
+DRY_RUN=false
+repos=()
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=true ;;
+    -h|--help) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) repos+=("$arg") ;;
+  esac
+done
+[ "${#repos[@]}" -gt 0 ] || { echo "usage: install-review-gate [--dry-run] <repo-dir>..." >&2; exit 2; }
+command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
+
+# Merge the fragment ($f) into existing settings ($s).
+MERGE='
+  def uniq_keep_order: reduce .[] as $x ([]; if index([$x]) then . else . + [$x] end);
+  def is_gate: ((.command // "") | test("review-gate(-deps)?\\.sh"));
+  # Drop only earlier review-gate hooks; keep sibling hooks in the same entry.
+  def without_gate: map(.hooks = ((.hooks // []) | map(select(is_gate | not)))) | map(select(.hooks | length > 0));
+  .[0] as $s | .[1] as $f
+  | ($s * ($f | del(.hooks, .permissions)))
+  | .hooks = (reduce ($f.hooks | keys[]) as $ev (($s.hooks // {});
+      .[$ev] = (((.[$ev] // []) | without_gate) + $f.hooks[$ev])))
+  | .permissions = (($s.permissions // {}) + {
+      allow: ((($s.permissions.allow // []) + $f.permissions.allow) | uniq_keep_order)
+    })
+'
+
+for repo in "${repos[@]}"; do
+  top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || { echo "skip: $repo is not a git repo" >&2; continue; }
+  settings="$top/.claude/settings.json"
+  existing='{}'
+  [ -f "$settings" ] && existing=$(cat "$settings")
+
+  merged=$(jq -s "$MERGE" <(printf '%s' "$existing") "$SRC/settings.fragment.json")
+
+  if $DRY_RUN; then
+    echo "== $top (dry run)"
+    echo "would copy review-gate.sh, record-review.sh, review-gate-deps.sh → .claude/hooks/"
+    echo "would copy skills (${SKILLS// /, }), replacing same-named ones, → .claude/skills/, rules/review-gate.md → .claude/rules/"
+    diff <(printf '%s\n' "$existing" | jq -S .) <(printf '%s\n' "$merged" | jq -S .) || true
+    continue
+  fi
+
+  mkdir -p "$top/.claude/hooks"
+  install -m 0755 "$SRC/review-gate.sh" "$top/.claude/hooks/review-gate.sh"
+  install -m 0755 "$SRC/record-review.sh" "$top/.claude/hooks/record-review.sh"
+  install -m 0755 "$SRC/review-gate-deps.sh" "$top/.claude/hooks/review-gate-deps.sh"
+  for skill in $SKILLS; do
+    rm -rf "$top/.claude/skills/$skill"
+    mkdir -p "$top/.claude/skills/$skill"
+    cp -R "$SRC/skills/$skill/." "$top/.claude/skills/$skill/"
+  done
+  mkdir -p "$top/.claude/rules"
+  install -m 0644 "$SRC/rules/review-gate.md" "$top/.claude/rules/review-gate.md"
+  printf '%s\n' "$merged" > "$settings"
+  echo "installed review gate in $top"
+done

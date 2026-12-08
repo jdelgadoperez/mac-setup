@@ -76,6 +76,8 @@ Alternatively, `run.sh` orchestrates the setup in this order:
   - `nerdtopia.zsh` - Nerd font and display utilities
   - `zsh-syntax-highlighting.zsh` - Syntax highlighting customization
 
+- **`claude-harness/`**: Claude Code harnesses committed into other repos' `.claude/` (see `review-gate/`)
+
 - **`ai/`**: AI tool configurations (MCP plugins for Claude Desktop)
 
 - **`scripts/`**: macOS system preference automation
@@ -232,6 +234,16 @@ into `~/Library/LaunchAgents/`, and `launchctl bootstrap`s. Agents are labeled
 `com.jdp.agent.<name>`. Add a new agent: see `on-login/README.md`.
 
 Standalone executables (e.g. `run-agent`) live in `bin/`, which is on `PATH`.
+
+### Review Gate Harness (per repo)
+`claude-harness/review-gate/` is the source copy of a Claude Code hook plus everything it depends on. The hook
+blocks opening a PR, marking it ready, or requesting reviewers until staff-eng pre-flight, code-review and
+`/security-review` are recorded for the commit going out (the PR's head branch tip, else HEAD).
+`bin/install-review-gate <repo>` copies the hooks, the vendored skills (`/review-gate`, which runs all
+three, plus `staff-eng-pre-flight`, `two-axis-code-review` and `pr-security-review`) and `.claude/rules/review-gate.md` into a repo's committed `.claude/` and merges
+`settings.json`. Project cloud threads don't run repo hooks, so there the rule file is the only gate. Edit the
+source here and re-run the installer, never a repo's copy. This repo's own `.claude/` is installed the same way.
+Ask Jess before installing it in any other repo. See `claude-harness/review-gate/README.md`.
 
 ### Performance Optimization
 The `.zshrc` uses lazy loading for heavy tools. To profile shell startup:

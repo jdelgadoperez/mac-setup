@@ -10,25 +10,25 @@ A layered forcing function so substantive code passes a staff-engineer lens **ea
 | `skills/staff-eng-pre-flight/{check,record}-preflight.sh` | Sentinel read/write (`~/.claude/.staff-preflight/<HEAD-sha>.done`) |
 | `staff-eng-antipatterns.template.md` | Empty catalog template — copy to `~/.claude/staff-eng-antipatterns.md` and seed |
 | `hooks/dod-commit-nudge.sh` | Soft Definition-of-Done reminder; self-gates on `git commit` |
-| `hooks/pre-push-checks/scripts/staff-eng-preflight-gate.sh` | Hard-block PR-open/review-request, soft-nudge push, until a sentinel exists |
-| `hooks/pre-push-checks/scripts/staff-eng-preflight-gate.test.sh` | 16-case test matrix (run with no sentinel) |
 
 These deploy to `~/.claude/...` via your usual dotfiles symlink/copy step.
 
 ## Wiring (settings.json)
 
-Add these hook entries to `~/.claude/settings.json` (`chmod +x` the scripts first):
+Add the commit nudge to `~/.claude/settings.json` (`chmod +x` the script first):
 
 ```jsonc
 "hooks": {
   "PreToolUse": [
     { "matcher": "Bash", "hooks": [
-      { "type": "command", "command": "bash ~/.claude/hooks/dod-commit-nudge.sh", "if": "Bash(git commit:*)", "timeout": 5 } ] },
-    { "matcher": "Bash", "hooks": [
-      { "type": "command", "command": "bash ~/.claude/hooks/pre-push-checks/scripts/staff-eng-preflight-gate.sh", "timeout": 5 } ] }
+      { "type": "command", "command": "bash ~/.claude/hooks/dod-commit-nudge.sh", "if": "Bash(git commit:*)", "timeout": 5 } ] }
   ]
 }
 ```
+
+The PR-boundary gate is no longer wired here. It lives per repo as the review gate (see
+`claude-harness/review-gate/` at the mac-setup root), which requires this skill plus code review and security
+review before a PR goes out, and accepts this skill's `~/.claude/.staff-preflight/<sha>.done` sentinel.
 
 (Merge into existing arrays — don't replace them.)
 
@@ -53,9 +53,9 @@ Add two standing rules to `~/.claude/CLAUDE.md`:
 - **Generation-time** (CLAUDE.md rule) → catches AI drift when code is produced.
 - **Intent-time** (routing) → runs the lens when you signal you're about to expose work.
 - **Commit chokepoint** (`dod-commit-nudge`) → soft reminder at `git commit`.
-- **PR boundary** (`staff-eng-preflight-gate`) → deterministic hard backstop.
+- **PR boundary** (per-repo `review-gate.sh`) → deterministic hard backstop.
 
-Bypass any gate with `STAFF_PREFLIGHT_SKIP=1`. The gate fails open on error.
+The PR gate has no bypass; it fails open on its own errors.
 
 ## Per-machine project specifics (NOT in this repo)
 
