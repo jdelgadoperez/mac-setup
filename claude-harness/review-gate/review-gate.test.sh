@@ -219,6 +219,7 @@ cat > "$TGT/.claude/settings.json" <<'JSON'
                                                     {"type":"command","command":"bash old/review-gate.sh"}]}],
           "Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]}}
 JSON
+echo "# repo catalog" > "$TGT/.claude/staff-eng-antipatterns.md"
 "$BASH" "$INSTALL" "$TGT" >/dev/null
 "$BASH" "$INSTALL" "$TGT" >/dev/null   # second run must not duplicate
 S="$TGT/.claude/settings.json"
@@ -236,6 +237,7 @@ assert "security skill named off built-in" grep -q "^name: pr-security-review$" 
 want=$(cd "$HERE/skills" && ls -d */ | tr -d / | sort | tr "\n" " ")
 have=$(sed -n "s/^for s in \(.*\); do$/\1/p" "$DEPS" | tr " " "\n" | sort | tr "\n" " ")
 assert "deps check lists every bundled skill" test "$want" = "$have"
+assert "leaves the repo's own anti-pattern catalog alone" grep -qx "# repo catalog" "$TGT/.claude/staff-eng-antipatterns.md"
 assert "copies staff-eng skill" test -f "$TGT/.claude/skills/staff-eng-pre-flight/SKILL.md"
 assert "copies anti-pattern template" test -f "$TGT/.claude/skills/staff-eng-pre-flight/antipatterns.md"
 assert "copies code-review skill with license" test -f "$TGT/.claude/skills/two-axis-code-review/LICENSE"

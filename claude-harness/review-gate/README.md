@@ -33,7 +33,9 @@ Project threads load a repo's `.claude/skills/` and `.claude/rules/` but not its
 - **Skills:** vendored into `.claude/skills/`. `two-axis-code-review` is Matt Pocock's MIT-licensed `code-review`
   skill, renamed so it doesn't clash with the built-in `/code-review`, with its `LICENSE` alongside.
   `staff-eng-pre-flight` is the dotfiles copy, recording through `record-review.sh` and falling back to a bundled
-  `antipatterns.md` template when `~/.claude/staff-eng-antipatterns.md` doesn't exist. `pr-security-review` is
+  `antipatterns.md` template when neither the repo's `.claude/staff-eng-antipatterns.md` nor
+  `~/.claude/staff-eng-antipatterns.md` exists. The repo catalog is the repo's own file: the installer never
+  touches it, so add entries there when something slips in that repo. `pr-security-review` is
   Anthropic's MIT-licensed `/security-review` command
   ([anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review)), changed to
   diff against a given merge-base instead of `origin/HEAD`, to work without sub-tasks inside a subagent, and to
@@ -72,7 +74,8 @@ The installer merges into existing settings and replaces any older review-gate e
 upgrades the repo. Commit the result in that repo. Edit the scripts and skills here, never a repo's copy. The installer replaces any skill in the target repo with the same
 name as one here. Re-sync `skills/staff-eng-pre-flight/` by hand from the
 dotfiles skill, keeping its local changes: recording through `record-review.sh` in the main session only,
-the bundled `antipatterns.md` fallback, and no doc-only exemption. Do it when the dotfiles skill changes.
+reading the repo's `.claude/staff-eng-antipatterns.md`, the bundled `antipatterns.md` fallback, and no
+doc-only exemption. Do it when the dotfiles skill changes.
 
 ## Test
 
