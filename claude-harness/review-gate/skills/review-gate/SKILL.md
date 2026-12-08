@@ -18,6 +18,7 @@ git status --short              # must be clean: reviews cover committed code on
 sha=$(git rev-parse HEAD)
 base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) ||
   base=origin/$(git ls-remote --symref origin HEAD 2>/dev/null | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2}')
+git fetch -q origin "${base#origin/}"   # make sure the base ref exists locally
 git merge-base "$base" HEAD     # the fixed point; the diff must be non-empty
 ls "$(git rev-parse --git-common-dir)/review-gate/"*/"$sha" 2>/dev/null   # already recorded reviews
 ls ~/.claude/.staff-preflight/"$sha".done 2>/dev/null                     # also counts for staff-eng

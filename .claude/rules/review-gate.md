@@ -20,4 +20,4 @@ records, and only after the review actually ran on this commit; subagents never 
 
 `.claude/hooks/review-gate.sh` enforces this where repository hooks run (local sessions and single-repo cloud
 sessions). Project cloud threads don't run repository hooks, so there this rule is the gate: follow it anyway.
-The session-start dependency check doesn't run there either; it isn't needed, since nothing there reads jq.
+The session-start dependency check doesn't run there either, so if a skill named above is missing, tell the user.

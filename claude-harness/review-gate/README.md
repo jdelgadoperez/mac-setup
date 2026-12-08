@@ -70,8 +70,9 @@ install-review-gate ~/projects/<repo>             # copy scripts, skills and rul
 
 The installer merges into existing settings and replaces any older review-gate entry, so running it again
 upgrades the repo. Commit the result in that repo. Edit the scripts and skills here, never a repo's copy. The installer replaces any skill in the target repo with the same
-name as one here. Re-sync `skills/staff-eng-pre-flight/` by hand when
-the dotfiles skill changes.
+name as one here. Re-sync `skills/staff-eng-pre-flight/` by hand from the
+dotfiles skill, keeping its local changes: recording through `record-review.sh` in the main session only,
+the bundled `antipatterns.md` fallback, and no doc-only exemption. Do it when the dotfiles skill changes.
 
 ## Test
 

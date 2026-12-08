@@ -31,7 +31,7 @@
 set -uo pipefail
 trap 'exit 0' ERR
 
-REVIEWS="staff-eng-pre-flight code-review security-review"
+REVIEWS="code-review staff-eng-pre-flight security-review"
 
 INPUT=$(cat 2>/dev/null || true)
 [ -z "$INPUT" ] && exit 0

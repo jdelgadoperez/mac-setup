@@ -28,10 +28,11 @@ pushes). New commits invalidate the marker — so it re-runs when the code actua
 
 ## When NOT to use (skip — don't gate)
 
-- Doc-only, README, or comment-only changes. (The review gate still blocks the PR, so in a repo with the gate
-  run the lens anyway; most dimensions will be N/A.)
 - WIP/checkpoint pushes mid-task.
 - Default-branch operations blocked by other rules.
+
+Doc-only changes are not exempt here: this repo's review gate blocks the PR until this runs, so run the lens
+(most dimensions will be N/A).
 
 ## The lens
 

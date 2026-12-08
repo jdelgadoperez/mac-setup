@@ -10,10 +10,10 @@ Vendored from Anthropic's `/security-review` command
 ([anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review), MIT, see
 `LICENSE` here) so the review is pinned in this repo and runs the same in a subagent or a cloud session. Changes
 from upstream: it reviews against the merge-base you are given instead of `origin/HEAD` (which fresh clones
-often lack), it works without sub-tasks, and it ends by recording the result for the review gate.
+often lack), it works without sub-tasks, and it ends by recording the result for the review gate (main session only).
 
-GATHER THE CHANGES (from the repo root; `<base>` is the base you were given, else the default branch, e.g.
-`origin/main`):
+GATHER THE CHANGES (from the repo root; `<base>` is the base you were given, else the default branch from
+`git symbolic-ref --short refs/remotes/origin/HEAD`; if neither is known, ask instead of guessing):
 
 ```bash
 mb=$(git merge-base <base> HEAD)
