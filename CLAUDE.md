@@ -242,7 +242,8 @@ blocks opening a PR, marking it ready, or requesting reviewers until staff-eng p
 `bin/install-review-gate <repo>` copies the hooks, the vendored skills (`/review-gate`, which runs all
 three, plus `staff-eng-pre-flight`, `two-axis-code-review` and `pr-security-review`) and `.claude/rules/review-gate.md` into a repo's committed `.claude/` and merges
 `settings.json`. Project cloud threads don't run repo hooks, so there the rule file is the only gate. Edit the
-source here and re-run the installer, never a repo's copy. This repo's own `.claude/` is installed the same way.
+source here and re-run the installer, never a repo's copy. The exception is `.claude/staff-eng-antipatterns.md`:
+each repo owns its catalog, edits it in place, and the installer leaves it alone. This repo's own `.claude/` is installed the same way.
 Ask Jess before installing it in any other repo. See `claude-harness/review-gate/README.md`.
 
 ### Performance Optimization
