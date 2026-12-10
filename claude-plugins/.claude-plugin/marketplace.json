@@ -1,0 +1,11 @@
+{
+  "name": "jdp-personal",
+  "owner": { "name": "jdelgadoperez" },
+  "plugins": [
+    {
+      "name": "jdp",
+      "source": "./plugins/jdp",
+      "description": "Personal Claude Code tooling (PR reviews, git guard, utilities)."
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "name": "jdp",
+  "description": "Personal Claude Code tooling (PR reviews, git guard, utilities).",
+  "author": { "name": "jdelgadoperez" }
+}
