@@ -32,7 +32,7 @@ Review open PRs where you are a requested reviewer, or an explicit list of PRs y
 
 3. Use the `Skill` tool to invoke `jdp:review-prs` — the skill contains the full orchestration workflow. Pass `explicit_prs`, `explicit_mode`, `all_flag`, and `watched_flag` context when following its instructions.
 
-**Approve gate:** posting happens per-PR via the same flow as `/jdp:review:pr`, so the same hard block applies — Claude can NEVER post an APPROVE; `review-approve-gate.sh` hard-blocks it on every surface with no go-ahead, sentinel, or auto-mode exception. When a PR's verdict is APPROVE, hand the user the ready-to-run command per that PR's APPROVE handoff step instead of asking. See `~/.claude/rules/github-review-posting.md`. (REQUEST_CHANGES and `repost` are not gated.)
+**Approve gate:** posting happens per-PR via the same flow as `/jdp:review:pr`, so the same personal rule applies — Claude never posts an APPROVE (approvals are always a human click, with no go-ahead or auto-mode exception). When a PR's verdict is APPROVE, hand the user the ready-to-run command per that PR's APPROVE handoff step instead of asking. See `${CLAUDE_PLUGIN_ROOT}/refs/github-review-posting.md`. (REQUEST_CHANGES and `repost` are unaffected.)
 
 ## Completeness Contract
 

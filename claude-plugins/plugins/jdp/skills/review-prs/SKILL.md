@@ -432,7 +432,7 @@ For each finding in the sidecar's `comments` array:
 
 ## Phase 5: Post
 
-> **Canonical rules**: Follow `~/.claude/rules/github-review-posting.md` for the atomic-posting rule, event derivation, and pre-post checklist. The steps below are the tactical implementation in this skill.
+> **Canonical rules**: Follow `${CLAUDE_PLUGIN_ROOT}/refs/github-review-posting.md` for the atomic-posting rule, event derivation, and pre-post checklist. The steps below are the tactical implementation in this skill.
 
 ### 5.1 Parse Selection
 
@@ -550,7 +550,7 @@ rm -f /tmp/claude-review-*.json
 
 ### Atomic Review Posting
 
-Posting rules (atomic API call, event derivation, freshness check) live in `~/.claude/rules/github-review-posting.md`. Phase 5 references it.
+Posting rules (atomic API call, event derivation, freshness check) live in `${CLAUDE_PLUGIN_ROOT}/refs/github-review-posting.md`. Phase 5 references it.
 
 ## Anti-Patterns
 

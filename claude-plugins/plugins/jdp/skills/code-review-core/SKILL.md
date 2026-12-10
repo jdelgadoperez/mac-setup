@@ -131,7 +131,7 @@ Write the full review to `output_path` with these sections:
 
 Write a companion JSON file to `sidecar_path`. This enables the caller to post findings as inline GitHub PR comments. If the review has no findings, write the sidecar with an empty `comments` array — do not skip writing the file.
 
-**Approve gate:** this core produces the sidecar only — the caller that posts it via `review-tool.py post` inherits the same hard block: Claude can NEVER post an APPROVE, `review-approve-gate.sh` blocks it on every surface with no go-ahead, sentinel, or auto-mode exception. If the sidecar's verdict is APPROVE, the caller must hand the user the ready-to-run command per its own APPROVE handoff step rather than asking. See `~/.claude/rules/github-review-posting.md`. (REQUEST_CHANGES and `repost` are not gated.)
+**Approve gate:** this core produces the sidecar only — the caller that posts it via `review-tool.py post` inherits the same personal rule: Claude never posts an APPROVE (approvals are always a human click, with no go-ahead or auto-mode exception). If the sidecar's verdict is APPROVE, the caller must hand the user the ready-to-run command per its own APPROVE handoff step rather than asking. See `${CLAUDE_PLUGIN_ROOT}/refs/github-review-posting.md`. (REQUEST_CHANGES and `repost` are unaffected.)
 
 ### Schema
 

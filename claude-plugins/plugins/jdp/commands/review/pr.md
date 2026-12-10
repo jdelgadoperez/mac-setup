@@ -384,7 +384,7 @@ Each comment body MUST start with `blocking:` or `non-blocking:` prefix.
 
 **Always approve or request changes**: Never post a comment-only review. If there are blocking items, post with `--request-changes`. If there are no blocking items (only non-blocking suggestions or no issues), the verdict is APPROVE — which Claude cannot post; follow the APPROVE handoff step instead.
 
-**Approve gate:** Claude can NEVER post an APPROVE — `review-approve-gate.sh` hard-blocks it on every surface and there is deliberately no go-ahead, sentinel, or auto-mode exception. When the verdict is APPROVE, do not ask whether to post: hand the user the ready-to-run command per the APPROVE handoff step. See `~/.claude/rules/github-review-posting.md`. (REQUEST_CHANGES and `repost` are not gated.)
+**Approve gate:** Claude never posts an APPROVE — personal rule: approvals are always a human click, with no go-ahead or auto-mode exception. When the verdict is APPROVE, do not ask whether to post: hand the user the ready-to-run command per the APPROVE handoff step. See `${CLAUDE_PLUGIN_ROOT}/refs/github-review-posting.md`. (REQUEST_CHANGES and `repost` are unaffected.)
 
 If no issues are found, include a brief positive assessment (e.g., "Looks good, clean implementation.") as the body text in the APPROVE handoff command rather than posting it directly.
 
@@ -403,7 +403,7 @@ When in doubt, the user's instruction overrides the default posting/handoff beha
 If the derived event is `APPROVE`, **stop here — do not call `AskUserQuestion` and do not attempt the post.** The hook will block it, and asking wastes a round-trip on a decision the user cannot delegate. Instead, verify commit freshness and run `resolve-lines` as normal, then emit the dry-run summary followed by the exact command(s) for the user to run themselves:
 
 ````
-Verdict: APPROVE — I cannot post this (org policy: every PR needs human review first).
+Verdict: APPROVE — I cannot post this (personal rule: approvals are always a human click).
 <N> non-blocking inline comment(s) staged. No blocking findings.
 
 To post the review with the inline comments, run:
@@ -419,9 +419,9 @@ gh pr review <PR_NUMBER> --repo <OWNER>/<REPO> --approve
 ```
 ````
 
-Substitute the real sidecar path, PR number, and repo — never leave placeholders. Print the commands in a fenced block so they are copy-pasteable. Then state plainly that both inline notes are optional if that is true, and stop. Do NOT offer to post the findings as a `COMMENT` review as a workaround — `COMMENT` is banned per `~/.claude/rules/github-review-posting.md`, and downgrading an approve to a comment misrepresents the verdict.
+Substitute the real sidecar path, PR number, and repo — never leave placeholders. Print the commands in a fenced block so they are copy-pasteable. Then state plainly that both inline notes are optional if that is true, and stop. Do NOT offer to post the findings as a `COMMENT` review as a workaround — `COMMENT` is banned per `${CLAUDE_PLUGIN_ROOT}/refs/github-review-posting.md`, and downgrading an approve to a comment misrepresents the verdict.
 
-If the event is `REQUEST_CHANGES`, skip this step and proceed to Step 5 normally (it is not gated).
+If the event is `REQUEST_CHANGES`, skip this step and proceed to Step 5 normally (the never-approve rule does not apply).
 
 ### Step 5: Post Review (on user approval)
 
@@ -445,8 +445,7 @@ If you need to override the auto-generated review body (e.g., a custom summary t
 ```bash
 # This manual-payload path is only for REQUEST_CHANGES. An APPROVE verdict must go
 # through the APPROVE handoff step instead — the gh api POST below is fail-closed
-# blocked by review-approve-gate.sh, so setting EVENT="APPROVE" here would just
-# fail after the round-trip.
+# Claude never sets EVENT="APPROVE".
 EVENT="REQUEST_CHANGES"
 
 # Read inline comments from sidecar (already line-corrected at synthesis)

@@ -238,7 +238,7 @@ Self-review complete:
 
 ## Notes
 
-- This skill never posts review comments to GitHub — it applies fixes directly (the approve gate in `~/.claude/rules/github-review-posting.md` / `review-approve-gate.sh` doesn't apply here, since nothing is posted)
+- This skill never posts review comments to GitHub — it applies fixes directly (the never-approve rule in `${CLAUDE_PLUGIN_ROOT}/refs/github-review-posting.md` doesn't apply here, since nothing is posted)
 - Agent dispatch uses the same prompt template as `/jdp:review:pr` for consistency
 - Always verify type checking passes before committing
 - Findings that can't be automatically fixed are reported as skipped, not silently ignored

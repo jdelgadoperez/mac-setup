@@ -258,7 +258,7 @@ No `--no-verify`. On failure: STOP, surface the error, no auto-retry.
 
 ### 6e. Post replies & resolve (push FIRST, then substitute SHA)
 
-> **Posting model — read this.** Unlike `~/.claude/rules/github-review-posting.md` (which governs *submitting a single review* with inline comments atomically), clear-bots posts **per-thread replies via GraphQL** — there is no single review submission to batch. The atomic principle still applies *per thread*: one mutation carries the reply; resolution is a separate, deliberate mutation gated by category.
+> **Posting model — read this.** Unlike `${CLAUDE_PLUGIN_ROOT}/refs/github-review-posting.md` (which governs *submitting a single review* with inline comments atomically), clear-bots posts **per-thread replies via GraphQL** — there is no single review submission to batch. The atomic principle still applies *per thread*: one mutation carries the reply; resolution is a separate, deliberate mutation gated by category.
 
 After push succeeds:
 
