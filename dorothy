@@ -58,6 +58,7 @@ ${YELLOW}EXAMPLES:${NC}
   dorothy install --dry-run          # Preview what would be installed
   dorothy install brew zsh           # Install only brew and zsh
   dorothy install dracula --force    # Force reinstall Dracula theme
+  dorothy install claude-plugin      # Opt in to the personal Claude plugin
   dorothy update                     # Update everything
   dorothy list                       # Show available components
   dorothy local list                  # Show status of .local override files
@@ -72,6 +73,9 @@ ${YELLOW}COMPONENTS:${NC}
   ${GREEN}dracula${NC}      - Dracula theme for iTerm2
   ${GREEN}claude${NC}       - Claude Code configuration
   ${GREEN}dotfiles${NC}     - Symlink dotfiles to home directory
+
+${YELLOW}OPTIONAL COMPONENTS${NC} (never part of a full install; name them explicitly):
+  ${GREEN}claude-plugin${NC} - Personal Claude Code plugin (jdp)
 
 For more information, visit: https://github.com/yourusername/mac-setup
 EOF
@@ -101,12 +105,17 @@ ${YELLOW}COMPONENTS:${NC}
   ${GREEN}claude${NC}       - Claude Code configuration
   ${GREEN}dotfiles${NC}     - Symlink dotfiles
 
+${YELLOW}OPTIONAL COMPONENTS${NC} (not included in 'all'; name them explicitly):
+  ${GREEN}claude-plugin${NC} - Personal Claude Code plugin (jdp). Remove it with:
+                   bash install-claude-plugin.sh --uninstall
+
 ${YELLOW}EXAMPLES:${NC}
   dorothy install                    # Install everything
   dorothy install --interactive      # Guided installation
   dorothy install brew zsh           # Install only brew and zsh
   dorothy install --dry-run --apps   # Preview full install with apps
   dorothy install dracula --force    # Force reinstall Dracula theme
+  dorothy install claude-plugin      # Install the optional personal Claude plugin
 EOF
 }
 
@@ -158,6 +167,9 @@ is_installed() {
     dotfiles)
       [ -L "$HOME/.zshrc" ]
       ;;
+    claude-plugin)
+      claude plugin list 2>/dev/null | grep -q 'jdp@jdp-personal'
+      ;;
     *)
       return 1
       ;;
@@ -190,6 +202,16 @@ list_components() {
       printf "  ${RED}✗${NC} %-12s %s\n" "$component" "$desc"
     fi
   done
+
+  echo ""
+  echo -e "${BLUE}Optional Components${NC} (install by name; not part of 'all'):"
+  echo ""
+
+  if is_installed "claude-plugin"; then
+    printf "  ${GREEN}✓${NC} %-14s %s\n" "claude-plugin" "Personal Claude Code plugin (jdp)"
+  else
+    printf "  ${YELLOW}-${NC} %-14s %s\n" "claude-plugin" "Personal Claude Code plugin (jdp) - not installed (optional)"
+  fi
 
   echo ""
 }
@@ -329,6 +351,16 @@ install_component() {
       fi
       sync_dotfiles "$dry_run"
       ;;
+    claude-plugin)
+      if ! $dry_run; then
+        loginfo "Installing personal Claude plugin (jdp)"
+      fi
+      if $dry_run; then
+        bash "$SCRIPT_DIR/install-claude-plugin.sh" --dry-run
+      else
+        bash "$SCRIPT_DIR/install-claude-plugin.sh"
+      fi
+      ;;
     *)
       logerror "Unknown component: $component"
       return 1
@@ -453,6 +485,7 @@ cmd_install() {
   local components=()
   local install_apps=false
   local force_install=false
+  local install_claude_plugin=false
 
   # Parse arguments
   while [[ $# -gt 0 ]]; do
@@ -498,11 +531,24 @@ cmd_install() {
     echo ""
     local selected=$(select_components_interactive)
     components=($selected)
+
+    # Optional components are never preselected; default to No
+    read -p "${BLUE}Install personal Claude plugin (jdp)? (y/N):${NC} " install_plugin_choice
+    if [[ "$install_plugin_choice" =~ ^[Yy]$ ]]; then
+      install_claude_plugin=true
+    fi
   fi
 
   # Default to all if no components specified
   if [ ${#components[@]} -eq 0 ] || [[ " ${components[@]} " =~ " all " ]]; then
     components=("xcode" "brew" "git" "zsh" "dracula" "claude" "dotfiles")
+  fi
+
+  # claude-plugin is opt-in: it is never in the default list above. It only
+  # runs when named explicitly (it then arrives via "$@") or accepted in
+  # interactive mode.
+  if $install_claude_plugin && [[ ! " ${components[@]} " =~ " claude-plugin " ]]; then
+    components+=("claude-plugin")
   fi
 
   # Show installation plan
@@ -902,6 +948,14 @@ cmd_doctor() {
   else
     echo -e "${YELLOW}!${NC} Claude Code configuration not set up"
     echo -e "  Run: dorothy install claude"
+  fi
+
+  # Optional: personal Claude plugin (never counted as an issue)
+  if claude plugin list 2>/dev/null | grep -q 'jdp@jdp-personal'; then
+    echo -e "${GREEN}✓${NC} Personal Claude plugin (jdp) installed (optional)"
+  else
+    echo -e "${BLUE}-${NC} Personal Claude plugin (jdp) not installed (optional)"
+    echo -e "  Run: dorothy install claude-plugin"
   fi
 
   # Check Starship
