@@ -267,9 +267,10 @@ assert "a --> in a verdict can't close the comment early" sh -c '! printf "%s" "
 
 NOORIGIN=$(new_repo noorigin)
 (cd "$NOORIGIN" && PATH="$STUB:$PATH" "$BASH" "$RECORD" code-review >/dev/null 2>&1)
-(cd "$NOORIGIN" && PATH="$STUB:$PATH" "$BASH" "$RECORD" --publish >/dev/null 2>&1)
+out=$(cd "$NOORIGIN" && PATH="$STUB:$PATH" "$BASH" "$RECORD" --publish 2>&1)
 rc=$?
 assert "--publish without origin fails" test "$rc" -ne 0
+assert "--publish without origin says why" sh -c 'printf "%s" "$1" | grep -q "can.t read owner/repo from origin"' _ "$out"
 EMPTY=$(new_repo empty)
 (cd "$EMPTY" && PATH="$STUB:$PATH" "$BASH" "$RECORD" --publish >/dev/null 2>&1)
 rc=$?

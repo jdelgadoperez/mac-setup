@@ -244,6 +244,8 @@ three, plus `staff-eng-pre-flight`, `two-axis-code-review` and `pr-security-revi
 `settings.json`. Project cloud threads don't run repo hooks, so there the rule file is the only gate. Edit the
 source here and re-run the installer, never a repo's copy. The exception is `.claude/staff-eng-antipatterns.md`:
 each repo owns its catalog, edits it in place, and the installer leaves it alone. This repo's own `.claude/` is installed the same way.
+`record-review.sh` also posts each review as a `review-gate/<review>` commit status (best effort); `--publish`
+re-posts them after a push, or falls back to a PR comment when status writes are refused.
 Ask Jess before installing it in any other repo. See `claude-harness/review-gate/README.md`.
 
 ### Performance Optimization
