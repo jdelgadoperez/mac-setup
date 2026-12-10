@@ -78,6 +78,13 @@ Alternatively, `run.sh` orchestrates the setup in this order:
 
 - **`claude-harness/`**: Claude Code harnesses committed into other repos' `.claude/` (see `review-gate/`)
 
+- **`claude-plugins/`**: Personal Claude Code plugin marketplace (`jdp-personal`, plugin `jdp`), kept outside `dotfiles/.claude/` so the per-file installer never links it
+  - Opt-in only: `dorothy install claude-plugin` (or `bash install-claude-plugin.sh [--dry-run|--uninstall]`); never part of the default `all` install
+  - Test without installing: `claude --plugin-dir claude-plugins/plugins/jdp`
+  - See `claude-plugins/README.md`
+
+- **`install-claude-plugin.sh`**: Idempotent installer/uninstaller for the `jdp` plugin (used by the `claude-plugin` component)
+
 - **`ai/`**: AI tool configurations (MCP plugins for Claude Desktop)
 
 - **`scripts/`**: macOS system preference automation
@@ -116,6 +123,7 @@ dorothy install --interactive          # Guided installation with prompts
 dorothy install --dry-run              # Preview what would be installed
 dorothy install brew zsh               # Install specific components
 dorothy install --apps                 # Include GUI applications
+dorothy install claude-plugin          # Opt in to the personal Claude plugin (never part of a full install)
 
 # Maintenance
 dorothy update                         # Update all tools

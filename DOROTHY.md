@@ -35,6 +35,18 @@ dorothy install --help             # Show install help
 - `claude` - Claude Code configuration (dotfiles and settings)
 - `dotfiles` - Symlink dotfiles to $HOME
 
+**Optional Components** (never part of a full install; install by naming them):
+- `claude-plugin` - Personal Claude Code plugin (`jdp@jdp-personal`, from `claude-plugins/`)
+
+```bash
+dorothy install claude-plugin            # Opt in
+dorothy install claude-plugin --dry-run  # Preview the `claude plugin` commands
+bash install-claude-plugin.sh --uninstall  # Remove the plugin and its marketplace
+```
+
+`dorothy install --interactive` asks `Install personal Claude plugin (jdp)? (y/N)`, defaulting to No.
+See `claude-plugins/README.md` for what the plugin contains.
+
 **Options:**
 - `-i, --interactive` - Interactive mode with prompts
 - `-d, --dry-run` - Preview changes without executing
@@ -77,6 +89,7 @@ dorothy list
 Shows:
 - ✓ Installed components (green)
 - ✗ Not installed components (red)
+- Optional components (such as `claude-plugin`) in a separate section; shown as `-` rather than ✗ when absent
 
 ### `dorothy sync`
 
@@ -129,6 +142,7 @@ Checks:
 - Default shell
 - Dotfiles symlinks
 - Starship prompt
+- Personal Claude plugin (optional; reported as not installed, never as an issue)
 
 Provides suggestions for fixing issues.
 
