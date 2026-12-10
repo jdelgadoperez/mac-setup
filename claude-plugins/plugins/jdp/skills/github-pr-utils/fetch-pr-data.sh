@@ -41,7 +41,7 @@ echo "Fetching inline review comments..."
 gh api "repos/${REPO}/pulls/${PR_NUMBER}/comments" --paginate | jq -s 'add // []' > "${TMP_DIR}/comments.json"
 
 echo "Fetching issue-level conversation comments..."
-gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate | jq -s 'add' > "${TMP_DIR}/issue-comments.json"
+gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate | jq -s 'add // []' > "${TMP_DIR}/issue-comments.json"
 
 echo "Fetching review threads via GraphQL (resolved + outdated state)..."
 OWNER="${REPO%%/*}"
@@ -72,9 +72,9 @@ query($owner: String!, $repo: String!, $pr: Int!, $cursor: String) {
   }
 }'
 
-# Paginate — a PR can have >100 review threads; re-review-preflight.py's
-# fixed first:100 silently drops threads beyond that. Loop until hasNextPage
-# is false and merge all pages into one array.
+# Paginate — a PR can have >100 review threads, and a single first:100 query
+# silently drops the rest. Loop until hasNextPage is false and merge all pages
+# into one array.
 CURSOR="null"
 ALL_THREADS="[]"
 while true; do
