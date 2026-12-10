@@ -210,6 +210,71 @@ echo "--- record-review.sh ---"
 assert "rejects unknown review" sh -c '! (cd "$1" && bash "$2" lint)' _ "$REPO" "$RECORD"
 assert "rejects outside a repo" sh -c '! (cd "$1" && bash "$2" code-review)' _ "$NOREPO" "$RECORD"
 
+echo "--- record-review.sh publishing (stubbed gh) ---"
+# A fake gh on PATH: logs each call's arguments, fails status writes when GH_STATUS_FAIL=1,
+# answers the open-PR lookup with GH_PR, and accepts comments.
+STUB="$TMP/stubbin"; mkdir -p "$STUB"
+cat > "$STUB/gh" <<'SH'
+#!/usr/bin/env bash
+{ printf '%s\n' "$@"; echo ---; } >> "$GH_LOG"
+case "$*" in
+  *"/statuses/"*) [ "${GH_STATUS_FAIL:-0}" = 1 ] && { echo "HTTP 403: Resource not accessible" >&2; exit 1; }; exit 0 ;;
+  *"/pulls?"*) printf '%s\n' "${GH_PR:-}" ;;
+  *"/comments"*) exit 0 ;;
+esac
+SH
+chmod +x "$STUB/gh"
+export GH_LOG="$TMP/gh.log"
+PUB=$(new_repo publish)
+git -C "$PUB" remote add origin git@github.com:o/r.git
+git -C "$PUB" checkout -q -b claude/topic
+PUB_SHA=$(git -C "$PUB" rev-parse HEAD)
+PUB_COMMON=$(git -C "$PUB" rev-parse --path-format=absolute --git-common-dir)
+record() { (cd "$PUB" && PATH="$STUB:$PATH" "$BASH" "$RECORD" "$@" 2>&1); }
+
+: > "$GH_LOG"
+out=$(record code-review "clean")
+assert "recording posts a status" sh -c 'printf "%s" "$1" | grep -q "published review-gate/code-review on o/r"' _ "$out"
+assert "status goes to origin's repo at HEAD" grep -qx "repos/o/r/statuses/$PUB_SHA" "$GH_LOG"
+assert "status context names the review" grep -qx "context=review-gate/code-review" "$GH_LOG"
+
+: > "$GH_LOG"
+out=$(GH_STATUS_FAIL=1 record security-review "no findings")
+rc=$?
+assert "refused status still records" test -f "$PUB_COMMON/review-gate/security-review/$PUB_SHA"
+assert "refused status doesn't fail the record" test "$rc" -eq 0
+assert "refused status says how to publish later" sh -c 'printf "%s" "$1" | grep -q -- "--publish"' _ "$out"
+
+: > "$GH_LOG"
+record --publish >/dev/null
+assert "--publish posts every recorded review" sh -c 'grep -qx "context=review-gate/code-review" "$1" && grep -qx "context=review-gate/security-review" "$1" && ! grep -q "staff-eng-pre-flight" "$1"' _ "$GH_LOG"
+
+out=$(GH_STATUS_FAIL=1 record --publish)
+rc=$?
+assert "--publish fails with no status and no open PR" test "$rc" -ne 0
+assert "--publish says to open the PR first" sh -c 'printf "%s" "$1" | grep -q "no open PR for claude/topic"' _ "$out"
+
+GH_STATUS_FAIL=1 record staff-eng-pre-flight "READY --> ship" >/dev/null
+: > "$GH_LOG"
+GH_STATUS_FAIL=1 GH_PR=7 record --publish >/dev/null
+rc=$?
+assert "--publish falls back to a PR comment" test "$rc" -eq 0
+assert "comment goes to the open PR" grep -qx "repos/o/r/issues/7/comments" "$GH_LOG"
+assert "PR lookup is scoped to the branch" grep -q "head=o:claude/topic" "$GH_LOG"
+RECORD_JSON=$(sed -nE 's/^body=<!-- review-gate (\{.*\}) -->$/\1/p' "$GH_LOG")
+assert "comment record carries HEAD and all three reviews" sh -c 'printf "%s" "$1" | jq -e --arg sha "$2" ".sha == \$sha and (.reviews | keys | length == 3)"' _ "$RECORD_JSON" "$PUB_SHA"
+assert "a --> in a verdict can't close the comment early" sh -c '! printf "%s" "$1" | grep -q -- "-->" && printf "%s" "$1" | jq -e ".reviews[\"staff-eng-pre-flight\"] == \"READY --> ship\""' _ "$RECORD_JSON"
+
+NOORIGIN=$(new_repo noorigin)
+(cd "$NOORIGIN" && PATH="$STUB:$PATH" "$BASH" "$RECORD" code-review >/dev/null 2>&1)
+(cd "$NOORIGIN" && PATH="$STUB:$PATH" "$BASH" "$RECORD" --publish >/dev/null 2>&1)
+rc=$?
+assert "--publish without origin fails" test "$rc" -ne 0
+EMPTY=$(new_repo empty)
+(cd "$EMPTY" && PATH="$STUB:$PATH" "$BASH" "$RECORD" --publish >/dev/null 2>&1)
+rc=$?
+assert "--publish with nothing recorded fails" test "$rc" -ne 0
+
 echo "--- install-review-gate ---"
 TGT=$(new_repo target)
 mkdir -p "$TGT/.claude"
