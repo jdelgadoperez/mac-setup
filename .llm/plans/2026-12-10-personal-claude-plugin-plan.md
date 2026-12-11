@@ -75,6 +75,7 @@ Also from mac-setup itself:
 |---|---|---|
 | `dotfiles/.claude/commands/compact-prep.md` | `commands/compact-prep.md` → `/jdp:compact-prep` | none (already Drata-free); loose copy stays as the default install |
 | `~/.claude/commands/prewalk.md` | `commands/prewalk.md` | none (0 Drata refs) |
+| `~/.claude/commands/prompt/shape.md` (live copy, newer than `dotfiles/.claude/commands/prompt/shape.md`) | `commands/prompt/shape.md` → `/jdp:prompt:shape` | none (0 Drata refs); loose copy stays as the default install |
 | `~/.claude/skills/calendar-cleanup/` | `skills/calendar-cleanup/` | none (0 Drata refs) |
 
 Hooks: the plugin's `hooks.json` wires **only** `git-destructive-guard.sh`.
@@ -160,7 +161,7 @@ in buggy-tools / mac-setup, Drata-reference count, and mac-setup git history.
 (exports work-Mac `~/.claude` into mac-setup; the plugin won't be installed there).
 
 **Provenance unknown — owner's call (Memory Bank was unreachable during the sweep):**
-- Included (confirmed personal): `prewalk` (command), `calendar-cleanup` (skill).
+- Included (confirmed personal): `prewalk` and `prompt:shape` (commands), `calendar-cleanup` (skill).
 - Excluded: `excalidraw-diagram`, `eslint-checker`, `typescript-checker`, `bot-post`.
 
 ## Decisions

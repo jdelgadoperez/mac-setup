@@ -21,6 +21,7 @@ claude-plugins/
     ├── commands/
     │   ├── compact-prep.md             # /jdp:compact-prep
     │   ├── prewalk.md                  # /jdp:prewalk
+    │   ├── prompt/shape.md             # /jdp:prompt:shape
     │   └── review/                     # /jdp:review:{pr,prs,re-review-pr,self-review,
     │                                   #   architecture,clear-bots,address-feedback}
     ├── skills/
