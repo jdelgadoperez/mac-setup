@@ -102,3 +102,5 @@ Render exactly this structure back to the user:
 ```
 
 Nothing else — no preamble, no restating the brief, no closing summary. The shaped output block is the deliverable.
+
+**Formatting the drafted prompt:** render it as plain body text — do NOT wrap it in blockquote (`>`) markers, and do NOT enclose it in a fenced code block. The user copy-pastes this text directly into another session, and blockquote/code-fence markers become noise they have to strip out. Inline markdown *within* the prompt (bold, bullet lists, tables) is fine; it's only the outer blockquote/fence wrapper that's prohibited. The `---` separators and the Delegation/Discernment/Diligence footer below the prompt stay as shown.
