@@ -49,7 +49,7 @@ Project threads load a repo's `.claude/skills/` and `.claude/rules/` but not its
 | File | Installed as | Role |
 |------|--------------|------|
 | `review-gate.sh` | `.claude/hooks/review-gate.sh` | PreToolUse hook for `Bash` and GitHub MCP tools |
-| `record-review.sh` | `.claude/hooks/record-review.sh` | `record-review.sh <review> "<verdict>"` writes a marker for HEAD |
+| `record-review.sh` | `.claude/hooks/record-review.sh` | `record-review.sh <review> "<verdict>"` writes a marker for HEAD and posts a `review-gate/<review>` commit status (best effort); `--publish` posts every review recorded for HEAD |
 | `review-gate-deps.sh` | `.claude/hooks/review-gate-deps.sh` | SessionStart hook: reports missing tools or skills |
 | `skills/review-gate/` | `.claude/skills/review-gate/` | `/review-gate`: runs and records all three reviews |
 | `skills/staff-eng-pre-flight/` | `.claude/skills/staff-eng-pre-flight/` | Staff-eng lens + bundled anti-pattern template |
@@ -107,4 +107,10 @@ bash 3.2 that `bash` usually resolves to when the hook runs.
   `$( )` or backtick body as its own command, then classifies each one.
 - **Honor system.** `record-review.sh` is pre-allowed so it doesn't prompt. The gate makes sure Claude is told to
   run the reviews, but it can't prove they ran.
+- **Commit statuses.** Recording posts `review-gate/<review>` on HEAD through `gh` (repo from `origin`), so a
+  ruleset can require the reviews before merge. Unpushed commits or a refused write leave the local marker in
+  place; push and run `record-review.sh --publish`. If statuses can't be written at all, `--publish` posts one
+  `<!-- review-gate {json} -->` comment on the branch's open PR. Turning that comment into statuses, and
+  carrying statuses across "Update branch", takes repo-specific workflows that aren't part of this harness
+  (job-hunter has them in `.github/`).
 - **Shell.** The scripts are bash 3.2 compatible (macOS `/bin/bash`) and need `git` 2.31+ and `jq`.
