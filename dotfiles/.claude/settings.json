@@ -1,5 +1,8 @@
 {
   "cleanupPeriodDays": 7,
+  "env": {
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
+  },
   "permissions": {
     "allow": [
       "Bash(.venv/bin/memory-bank hooks:*)",

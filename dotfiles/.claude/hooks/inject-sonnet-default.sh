@@ -31,6 +31,14 @@ case "$tool_name" in
   *) exit 0 ;;
 esac
 
+# In auto mode, Claude Code drops any updatedInput and denies the call because the classifier
+# reviewed the original input, so every injection costs a re-sent Agent call and changes
+# nothing. CLAUDE_CODE_SUBAGENT_MODEL in settings `env` sets the default there instead.
+if [ "$(echo "$input" | jq -r '.permission_mode // empty')" = "auto" ]; then
+  hook_log inject-sonnet-default declined "auto mode: CLAUDE_CODE_SUBAGENT_MODEL sets the default"
+  exit 0
+fi
+
 # Forks always inherit the parent model -- a model override is ignored for them,
 # so injecting one would be a no-op that misrepresents what the call will do.
 subagent_type=$(echo "$input" | jq -r '.tool_input.subagent_type // empty')
