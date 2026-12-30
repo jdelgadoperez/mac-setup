@@ -15,11 +15,43 @@ Organization is resolved in this order:
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+
+
+# ============================================================================
+# LEAK SCAN
+# ============================================================================
+
+def refuse_if_payload_leaks(payload, what):
+    """Exit before posting when the payload leaks a local path or this machine's identity.
+
+    gh runs in a subprocess here, so the outbound-path-guard hook only sees the
+    review-tool.py command line and never this payload. Reuses the hook's own
+    detector; if it can't be loaded, refuse rather than post unscanned.
+    """
+    detector_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'outbound-path-guard.py')
+    try:
+        spec = importlib.util.spec_from_file_location('outbound_path_guard', detector_path)
+        detector = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(detector)
+        leaks = detector.find_payload_leaks(payload)
+    except (OSError, ImportError, AttributeError) as error:
+        print(f"Error: can't load the outbound path detector to scan {what} ({error}); not posting.",
+              file=sys.stderr)
+        sys.exit(1)
+    if leaks:
+        print(f"Refusing to post {what}: it contains local path(s) or this machine's identity.",
+              file=sys.stderr)
+        for field, label, hit in leaks:
+            print(f"  {field}: {label}: {hit}", file=sys.stderr)
+        print("  Rewrite those fields in the sidecar to describe the artifact in plain words, then retry.",
+              file=sys.stderr)
+        sys.exit(1)
 
 
 # ============================================================================
@@ -302,6 +334,8 @@ def cmd_post(args):
         'comments': inline_comments
     }
 
+    refuse_if_payload_leaks(payload, f"the review for {org}/{repo} #{pr}")
+
     # Display summary
     inline_ids = [c['id'] for c in selected if c.get('path') and c.get('line')]
     print(f"\n  {org}/{repo} #{pr} (commit {sidecar_sha[:12]}):")
@@ -363,6 +397,11 @@ def cmd_repost(args):
     selected_ids = parse_selection(args.select, sidecar)
     selected = [c for c in sidecar['comments'] if c['id'] in selected_ids]
     inline = [c for c in selected if c.get('path') and c.get('line')]
+
+    # Before anything is deleted, so a refusal leaves the existing review intact.
+    refuse_if_payload_leaks(
+        {'comments': [{'path': c['path'], 'body': c['body']} for c in inline]},
+        f"the reposted comments for {repo} #{pr}")
 
     # Fetch existing comments for this review
     result = subprocess.run(

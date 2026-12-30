@@ -12,6 +12,12 @@ Exit codes:
   3  fail-closed: content lives in an out-of-band file (--body-file/--input/
      -F @file) so it can't be scanned -> block
 
+The one out-of-band form that is scanned: a single plain `gh api ... --input
+<file>` whose file is a JSON object. Every string in it is checked and a hit is
+reported with its field (e.g. comments[2].body). The --input path argument is
+the only part of the command exempt from the command-string scan, so a temp
+payload file can be posted while the same path anywhere else still blocks.
+
 The wrapper hook (outbound-path-guard.sh) turns a non-zero exit into a
 {"decision":"block"} JSON. This split keeps the fiddly regex testable in
 isolation from the shell plumbing.
@@ -36,6 +42,19 @@ import re
 import shlex
 import socket
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from gh_input_payload import PayloadError, read_input_payload
+except ImportError:
+    # The wrapper allows on a crash, so a missing helper must not crash here:
+    # out-of-band content then stays fail-closed, as before the helper existed.
+    class PayloadError(Exception):
+        pass
+
+    def read_input_payload(command, cwd):
+        raise PayloadError("gh_input_payload.py is missing next to the guard")
 
 HOME_USER_DIR = "/Users/jessdelgadoperez"
 DRATA_CONTAINER = f"{HOME_USER_DIR}/projects/drata"
@@ -200,6 +219,20 @@ def find_leaks(text):
     return offenders
 
 
+def find_payload_leaks(value, field=""):
+    """(field, label, hit) for every leak in a JSON value, field like comments[2].body."""
+    if isinstance(value, str):
+        return [(field or "<root>", label, hit) for label, hit in find_leaks(value)]
+    leaks = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            leaks += find_payload_leaks(child, f"{field}.{key}" if field else str(key))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            leaks += find_payload_leaks(child, f"{field}[{index}]")
+    return leaks
+
+
 def collect_strings(obj, out):
     """Recursively gather every string leaf from a tool_input object."""
     if isinstance(obj, str):
@@ -224,6 +257,7 @@ def main():
     tool_input = payload.get("tool_input", {}) or {}
 
     texts = []
+    payload_leaks = []
 
     if tool == "Bash":
         cmd = tool_input.get("command", "") or ""
@@ -232,13 +266,19 @@ def main():
         is_post = any(re.search(p, cmd) for p in BASH_POST_MARKERS)
         if not is_post:
             return 0
-        # Fail closed if the outbound body is in an unreadable out-of-band file.
         if uses_out_of_band_flag(cmd):
-            print("FAIL_CLOSED: outbound content is in a --body-file/--input/"
-                  "@file, which can't be scanned. Inline the content (e.g. "
-                  "--body \"...\") so it can be checked, or post it yourself "
-                  "after confirming no local paths leak.")
-            return 3
+            try:
+                input_payload = read_input_payload(cmd, payload.get("cwd"))
+            except PayloadError as error:
+                print(f"FAIL_CLOSED: {error}. Outbound content in --body-file, "
+                      "-F @file, --input - or an unreadable/non-JSON --input file "
+                      "can't be scanned. Write the JSON body to a file in a "
+                      "separate step and post it with a single plain `gh api ... "
+                      "--input <file>` call, or post it yourself after confirming "
+                      "no local paths leak.")
+                return 3
+            payload_leaks = find_payload_leaks(input_payload.payload)
+            cmd = shlex.join(input_payload.other_arguments)
         texts.append(strip_program_paths(cmd))
     elif any(s in tool for s in MCP_OUTBOUND_SUBSTRINGS):
         collect_strings(tool_input, texts)
@@ -255,9 +295,11 @@ def main():
             seen.add(key)
             offenders.append((label, hit))
 
-    if offenders:
+    if offenders or payload_leaks:
         for label, hit in offenders:
             print(f"{label}: {hit}")
+        for field, label, hit in payload_leaks:
+            print(f"{field}: {label}: {hit}")
         return 2
     return 0
 
