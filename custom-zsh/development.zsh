@@ -719,9 +719,7 @@ function updatelibs() {
   echo "${BLUE}==============================================================================${NC}"
   echo "${BLUE}[7/9] Update ${CYAN}Claude${NC}"
   echo "${BLUE}==============================================================================${NC}"
-  claude update
-  echo ""
-  updateclaudeplugins
+  updateclaude
   echo ""
 
   # Memory Bank
