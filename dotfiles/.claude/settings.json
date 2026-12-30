@@ -279,14 +279,6 @@
     "SessionEnd": [],
     "PostToolUse": [
       {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/context-monitor.js < /dev/null"
-          }
-        ]
-      },
-      {
         "matcher": "Edit|Write",
         "hooks": [
           {

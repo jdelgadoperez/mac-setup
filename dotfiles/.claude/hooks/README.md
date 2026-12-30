@@ -9,7 +9,6 @@ nothing actually enforces.
 
 | Script | Event | Purpose |
 |--------|-------|---------|
-| `context-monitor.js` | PostToolUse | Context-usage tracking |
 | `statusline-command.sh` | *(statusLine)* | Status line renderer |
 | `cd-git-allow.sh` | PreToolUse / Bash | Blocks the git `-C` flag, auto-approves bare `cd` |
 | `inject-sonnet-default.sh` | PreToolUse / Task | Defaults subagents to Sonnet when no model is set |
